@@ -1,0 +1,21 @@
+{
+  "name": "lumiq-top",
+  "private": true,
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "build": "pnpm -r build",
+    "dev": "pnpm --filter @lumiq/web dev"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "typescript": "^5.9.0",
+    "vitest": "^3.0.0"
+  }
+}

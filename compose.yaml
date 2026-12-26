@@ -1,0 +1,32 @@
+# 本地或单机部署：同一个镜像起 web 和 worker 两个容器。配置放在被 git 忽略的 .env 里。
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    restart: unless-stopped
+    ports:
+      # 只绑回环，前面的 nginx 再转进来
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+        ]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["python", "-m", "lumiq_api.worker"]
+    env_file: .env
+    restart: unless-stopped
+    depends_on:
+      - web

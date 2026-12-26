@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# 一个镜像，两种进程（web 与 worker），在仓库根目录构建：
+#   docker build -f apps/api/Dockerfile -t lumiq .
+# 阶段 1 构建静态导出，阶段 2 是 Python 运行时。运行时没有 Node、构建工具链和前端源码。
+
+# ---------- 阶段 1：静态导出 ----------
+FROM node:22-alpine AS web
+WORKDIR /repo
+RUN corepack enable
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+RUN pnpm install --frozen-lockfile
+COPY . .
+# 问答页依赖内容服务，确认上线后再打开
+ARG ENABLE_ASK=0
+ENV NEXT_PUBLIC_ENABLE_ASK=${ENABLE_ASK}
+RUN pnpm --filter @lumiq/web build
+
+# ---------- 阶段 2：Python 运行时 ----------
+FROM python:3.13-slim
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+WORKDIR /repo
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    STATIC_DIR=/app/out
+COPY apps/api/pyproject.toml apps/api/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY apps/api ./apps/api
+RUN uv sync --frozen --no-dev && rm -rf tests
+COPY --from=web /repo/apps/web/out /app/out
+EXPOSE 8000
+# 不给 uvicorn 开 --proxy-headers：是否信任转发头由应用里的 TRUST_PROXY 决定
+CMD ["uvicorn", "lumiq_api.main:app", "--host", "0.0.0.0", "--port", "8000"]

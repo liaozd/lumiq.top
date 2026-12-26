@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+coverage/
+
+# environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# tooling
+*.tsbuildinfo
+.vitest/
+.DS_Store
+
+# generated content index (output of pnpm build)
+apps/web/public/content/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

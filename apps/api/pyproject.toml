@@ -1,0 +1,61 @@
+[project]
+name = "lumiq-api"
+version = "0.0.0"
+description = "www.lumiq.top 的平台服务：内容接口、MCP 工具、站内 Agent"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "psycopg[binary,pool]>=3.2",
+  "alembic>=1.14",
+  "pydantic-settings>=2.6",
+  "httpx>=0.27",
+  "mcp>=1.2",
+  "langgraph>=0.2.60",
+  "langchain-core>=0.3",
+  "langchain-openai>=0.3",
+  "typer>=0.15",
+  "procrastinate>=3.0",
+  "pydantic[email]>=2.14.4",
+]
+
+[project.scripts]
+lumiq-api = "lumiq_api.cli:app"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.8",
+  "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lumiq_api"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI 的惯例就是在参数默认值里调用 Depends / Header
+"src/lumiq_api/api/*" = ["B008"]
+# 固定的中文回答文案和正则，按语义断行比凑行宽更重要
+"src/lumiq_api/agent/graph.py" = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.13"
+ignore_missing_imports = true
+check_untyped_defs = true

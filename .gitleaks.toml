@@ -1,0 +1,5 @@
+# 密钥扫描：沿用默认规则。
+title = "lumiq.top"
+
+[extend]
+useDefault = true

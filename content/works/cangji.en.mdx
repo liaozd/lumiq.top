@@ -1,0 +1,59 @@
+---
+title: "Cangji: an AI portfolio advisor for individual investors"
+summary: Every morning before the market opens it collects state fund ETF share changes, overnight markets and policy news, then writes a diagnosis against the holdings you entered. I built the whole thing alone, from collection and the rules engine to WeChat login and payments.
+role: "Solo developer: product, backend, frontend, model integration, deployment and operations"
+date: 2026-07-16
+updated: 2026-12-10
+stack: [Python, Django, DRF, PostgreSQL, pgvector, Celery, Next.js, TypeScript, Tailwind, LiteLLM]
+results:
+  - 1000+ registered users; paid plan converted in its first month with 20 paying users in the first batch
+  - About 73k lines of backend Python across 9 domain apps, 28 scheduled jobs and 11 deterministic rules
+  - Daily collection of 31 global market instruments and 25 state-backed ETFs
+status: live
+links:
+  product: https://cangji.lumiq.top/
+featured: true
+order: 0
+---
+
+Cangji is an AI advisor that sends you a daily portfolio briefing. It is read-only analysis: it does not connect to a brokerage account, does not trade on your behalf and is not investment advice. This page is about how it was built and where it falls short.
+
+## Problem
+
+An individual investor in China's A-share market who holds 3 to 20 positions has three questions every day. Are the state-backed funds buying or selling. What happened overnight. What does today mean for my holdings. That information is spread across exchange disclosures, market data feeds, news and announcements. Assembling it by hand takes an hour or two.
+
+I did not want to build a stock picking tool. I wanted a daily briefing that only talks about the part relevant to your own holdings.
+
+## My Role
+
+I did everything: product definition, backend, frontend, model integration, deployment and operations after launch. The backend and the Next.js frontend live in separate repositories and are deployed separately.
+
+## Technical Approach
+
+There are four layers: collection, portfolio accounting, AI analysis and alerts.
+
+- **Collection** runs 28 Celery schedules against public sources for market data, news and policy. State-backed ETF share data comes only from the official disclosures of the Shanghai and Shenzhen exchanges.
+- **Portfolio accounting** is purely deterministic. The positions a user enters are the source of truth. The system never infers profit or loss.
+- **Judgement has two tracks.** Eleven deterministic rules handle what can be computed, such as asset allocation drift, drawdowns and share pulses. The LLM reads shares, prices, policy and retrieved news, then writes the personalised diagnosis. It never computes numbers.
+- **Model access** goes through one routing table to Qwen, Claude, OpenAI and DeepSeek, so switching models does not touch business code.
+
+A few trade-offs are worth naming. At this data size, under a million rows, PostgreSQL with pgvector is enough and avoids running a separate vector database. WeChat Pay's native QR flow is implemented without a third-party SDK, with a one-way, idempotent order state machine. Sign-in works by email or through a WeChat mini program.
+
+## Verifiable Results
+
+- 1000+ registered users. The paid plan converted in its first month, with 20 paying users in the first batch.
+- 9 backend domain apps, 28 scheduled jobs, 11 deterministic rules, 31 global market instruments and 25 state-backed ETFs covered daily.
+- A test suite checks that the documentation matches the code. If the rule count, schedule count or endpoint count changes without the docs, the build fails.
+
+These numbers come from my own database and repositories, as of December 2026.
+
+## Demo, Code, Screenshots
+
+The product is live and the dashboard is visible after sign-up. Every AI judgement is reviewed publicly: actual returns are filled in the next day, so anyone can check the track record. The code is not open source.
+
+## Limits and Shortcomings
+
+- **External data sources.** Market data and news come from several public endpoints, and a single node failing degrades part of a day's briefing. One third-party share feed stopped publishing and I replaced it with the exchange source, but the risk does not go away.
+- **A payment incident.** There was a period of about 30 hours when payments were possibly restricted on the provider side and I did not notice. The root cause was never confirmed. An hourly reconciliation job was added afterwards.
+- **Compliance is handled by subtraction.** Read-only, no brokerage connection, no investment advice. These limits are written into the product principles. The regulatory boundary of an advisory product is harder than the engineering.
+- **Copy drifted from behaviour.** The update time on the landing page did not match the schedule in the code. That kind of drift needs a human eye.
