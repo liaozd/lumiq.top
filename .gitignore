@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+coverage/
+
+# environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# tooling
+*.tsbuildinfo
+.vitest/
+.DS_Store
+
+# generated content index (output of pnpm build)
+apps/web/public/content/
