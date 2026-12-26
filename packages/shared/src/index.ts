@@ -63,7 +63,45 @@ export const pageFrontmatter = z.object({
 })
 export type PageFrontmatter = z.infer<typeof pageFrontmatter>
 
-export const CONTENT_TYPES = ['work', 'post'] as const
+/** 文库条目的来源类型 */
+export const LIBRARY_SOURCE_KINDS = ['article', 'paper', 'video', 'talk', 'book', 'other'] as const
+export type LibrarySourceKind = (typeof LIBRARY_SOURCE_KINDS)[number]
+
+/** 权利类型：已获授权 / 公有领域 / 仅摘要与引用 */
+export const LIBRARY_RIGHTS = ['licensed', 'public-domain', 'summary-only'] as const
+export type LibraryRights = (typeof LIBRARY_RIGHTS)[number]
+
+/** 发布形式：全文译文 / 摘要 / 只有批注 */
+export const LIBRARY_PUBLISH_AS = ['full', 'summary', 'notes'] as const
+export type LibraryPublishAs = (typeof LIBRARY_PUBLISH_AS)[number]
+
+/** 阅读状态：想读 / 在读 / 读完 */
+export const LIBRARY_READING_STATUS = ['want', 'reading', 'done'] as const
+export type LibraryReadingStatus = (typeof LIBRARY_READING_STATUS)[number]
+
+/**
+ * 文库条目的 frontmatter。一个来源一个文件。
+ * `publishAs` 为 full 时必须 `rights` 为 licensed 或 public-domain 且填写 `rightsNote`，这条由内容层校验。
+ */
+export const libraryFrontmatter = z.object({
+  title: z.string().min(1),
+  originalTitle: z.string().min(1),
+  author: z.string().min(1),
+  url: z.url(),
+  sourceKind: z.enum(LIBRARY_SOURCE_KINDS),
+  publishedAt: isoDate.optional(),
+  originalLang: z.string().min(1),
+  rights: z.enum(LIBRARY_RIGHTS),
+  rightsNote: z.string().default(''),
+  publishAs: z.enum(LIBRARY_PUBLISH_AS),
+  translationNote: z.string().default(''),
+  added: isoDate,
+  status: z.enum(LIBRARY_READING_STATUS),
+  topics: z.array(z.string()).default([]),
+})
+export type LibraryFrontmatter = z.infer<typeof libraryFrontmatter>
+
+export const CONTENT_TYPES = ['work', 'post', 'library'] as const
 export type ContentType = (typeof CONTENT_TYPES)[number]
 
 /** 公开索引中的一条记录，见 content-pipeline spec。 */
@@ -93,6 +131,11 @@ export const contentRecord = z.object({
   featured: z.boolean().optional(),
   order: z.number().int().optional(),
   source: z.array(z.object({ title: z.string(), url: z.string() })).optional(),
+  // 文库专有的字段，其他类型为 undefined
+  author: z.string().optional(),
+  sourceUrl: z.url().optional(),
+  topics: z.array(z.string()).optional(),
+  readingStatus: z.enum(LIBRARY_READING_STATUS).optional(),
 })
 export type ContentRecord = z.infer<typeof contentRecord>
 

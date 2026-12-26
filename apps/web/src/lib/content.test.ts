@@ -6,11 +6,14 @@ import {
   buildRecords,
   ContentError,
   checkInternalLinks,
+  checkLibraryRights,
   featuredWorks,
+  libraryIn,
   loadContent,
   navItems,
   postsIn,
   sortPosts,
+  topicsOf,
   validateContent,
   worksIn,
 } from './content'
@@ -233,17 +236,127 @@ describe('选择与排序', () => {
 describe('导航与路由', () => {
   it('导航只列出有已发布内容的栏目', () => {
     const onlyPosts = loadContent(fixture(post('p', 'zh')))
-    expect(navItems(onlyPosts, 'zh').map((n) => n.key)).toEqual(['posts'])
+    expect(navItems(onlyPosts, 'zh').map((n) => n.key)).toEqual(['posts', 'search'])
 
     const full = loadContent(
       fixture({ ...work('a', 'zh'), 'pages/about.zh.mdx': '---\ntitle: 关于\n---\n' }),
     )
-    expect(navItems(full, 'zh').map((n) => n.href)).toEqual(['/works/', '/about/'])
+    expect(navItems(full, 'zh').map((n) => n.href)).toEqual(['/works/', '/about/', '/search/'])
   })
 
   it('某语言下没有内容的动态路由用占位 slug，避免静态导出报错', () => {
     const c = loadContent(fixture(work('a', 'zh')))
     expect(staticSlugs(c, 'en', 'works')).toEqual([{ slug: '_' }])
     expect(staticSlugs(c, 'zh', 'works')).toEqual([{ slug: 'a' }])
+  })
+})
+
+// ---------- 文库 ----------
+
+// extra 里给了 rights、publishAs 或 added 时就不再输出对应的默认值，避免 YAML 重复键
+const entry = (slug: string, extra = '', body = '## 摘要\n\n内容。'): Record<string, string> => ({
+  [`library/${slug}.zh.mdx`]: `---\ntitle: 标题 ${slug}\noriginalTitle: Original ${slug}\nauthor: 作者\nurl: https://example.com/${slug}\nsourceKind: article\noriginalLang: en\n${['rights: summary-only', 'publishAs: summary', 'added: 2026-12-20'].filter((d) => !extra.includes(`${d.slice(0, d.indexOf(':'))}:`)).join('\n')}\n${extra}\nstatus: reading\n---\n\n${body}`,
+})
+describe('文库内容', () => {
+  it('读取文库条目并按收录日期倒序', () => {
+    const c = loadContent(
+      fixture({ ...entry('old', 'added: 2026-01-01'), ...entry('new', 'added: 2026-12-26') }),
+    )
+    expect(libraryIn(c, 'zh').map((l) => l.slug)).toEqual(['new', 'old'])
+    expect(libraryIn(c, 'en')).toEqual([])
+  })
+
+  it('汇总主题并去重排序', () => {
+    const c = loadContent(
+      fixture({ ...entry('a', 'topics: [Agent, RAG]'), ...entry('b', 'topics: [RAG]') }),
+    )
+    expect(topicsOf(c, 'zh')).toEqual(['Agent', 'RAG'])
+  })
+
+  it('缺少作者时失败并指出文件与字段', () => {
+    const files = entry('a')
+    const name = Object.keys(files)[0]
+    files[name] = files[name].replace('author: 作者\n', '')
+    expect(() => loadContent(fixture(files))).toThrowError(/library\/a\.zh\.mdx.*author/)
+  })
+
+  it('文库进入导航，但没有条目时不出现', () => {
+    expect(navItems(loadContent(fixture(work('a', 'zh'))), 'zh').map((n) => n.key)).not.toContain(
+      'library',
+    )
+    const withLib = loadContent(fixture(entry('a')))
+    expect(navItems(withLib, 'zh').map((n) => n.key)).toEqual(['library', 'search'])
+  })
+
+  it('文库记录进入公开索引，带作者、原文链接和主题', () => {
+    const c = loadContent(fixture(entry('a', 'topics: [Agent]')))
+    validateContent(c)
+    const [rec] = buildRecords(c).library
+    expect(rec).toMatchObject({
+      type: 'library',
+      lang: 'zh',
+      author: '作者',
+      sourceUrl: 'https://example.com/a',
+      topics: ['Agent'],
+      url: 'https://www.lumiq.top/library/a/',
+    })
+  })
+})
+
+describe('全文译文必须有授权说明', () => {
+  const full = (slug: string, rights: string, note: string) =>
+    entry(slug, `rights: ${rights}\nrightsNote: "${note}"\npublishAs: full`)
+
+  it('已获授权且写了说明时通过', () => {
+    expect(
+      loadContent(fixture(full('a', 'licensed', '作者邮件同意'))) &&
+        checkLibraryRights(loadContent(fixture(full('a', 'licensed', '作者邮件同意'))).library[0]),
+    ).toEqual([])
+  })
+
+  it('权利类型是仅摘要却发布全文时失败，并指出字段', () => {
+    const c = loadContent(fixture(full('a', 'summary-only', '')))
+    const issues = checkLibraryRights(c.library[0])
+    expect(issues).toHaveLength(1)
+    expect(issues[0].file).toBe('library/a.zh.mdx')
+    expect(issues[0].message).toContain('summary-only')
+    expect(() => validateContent(c)).toThrowError(ContentError)
+  })
+
+  it('已授权但没有填说明时失败', () => {
+    const c = loadContent(fixture(full('a', 'licensed', '')))
+    expect(checkLibraryRights(c.library[0])[0].message).toContain('rightsNote')
+  })
+
+  it('摘要形式不需要授权', () => {
+    const c = loadContent(fixture(entry('a', 'rights: summary-only\npublishAs: summary')))
+    expect(checkLibraryRights(c.library[0])).toEqual([])
+    expect(() => validateContent(c)).not.toThrow()
+  })
+})
+
+describe('文库的站内引用', () => {
+  it('文章可以链接到存在的文库条目', () => {
+    const c = loadContent(
+      fixture({
+        ...work('a', 'zh'),
+        ...entry('src'),
+        ...post('p', 'zh', undefined, '见 [条目](/library/src/)'),
+      }),
+    )
+    expect(checkInternalLinks(c)).toEqual([])
+  })
+
+  it('链接到不存在的文库 slug 时失败并指出所在文件', () => {
+    const c = loadContent(
+      fixture({
+        ...work('a', 'zh'),
+        ...entry('src'),
+        ...post('p', 'zh', undefined, '见 [条目](/library/nope/)'),
+      }),
+    )
+    const issues = checkInternalLinks(c)
+    expect(issues).toHaveLength(1)
+    expect(issues[0].file).toBe('posts/p.zh.md')
   })
 })

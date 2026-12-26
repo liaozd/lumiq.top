@@ -1,6 +1,6 @@
 import { type Lang, SITE_ORIGIN } from '@lumiq/shared'
 import type { MetadataRoute } from 'next'
-import { postsIn, worksIn } from '@/lib/content'
+import { libraryIn, postsIn, worksIn } from '@/lib/content'
 import { getContent } from '@/lib/site'
 import { hrefFor } from '@/lib/urls'
 
@@ -16,6 +16,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     const home = [worksIn(c, lang).length > 0, postsIn(c, lang).length > 0]
     if (home[0]) urls.push({ url: `${SITE_ORIGIN}${hrefFor(lang, 'works')}` })
     if (home[1]) urls.push({ url: `${SITE_ORIGIN}${hrefFor(lang, 'posts')}` })
+    if (libraryIn(c, lang).length) urls.push({ url: `${SITE_ORIGIN}${hrefFor(lang, 'library')}` })
+    for (const l of libraryIn(c, lang))
+      urls.push({
+        url: `${SITE_ORIGIN}${hrefFor(lang, 'library', l.slug)}`,
+        lastModified: l.frontmatter.added,
+      })
+    urls.push({ url: `${SITE_ORIGIN}${hrefFor(lang, 'search')}` })
     for (const w of worksIn(c, lang))
       urls.push({
         url: `${SITE_ORIGIN}${hrefFor(lang, 'works', w.slug)}`,

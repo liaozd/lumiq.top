@@ -5,6 +5,8 @@ import {
   contentRecord,
   DEFAULT_LANG,
   type Lang,
+  type LibraryFrontmatter,
+  libraryFrontmatter,
   type PageFrontmatter,
   type PostFrontmatter,
   pageFrontmatter,
@@ -58,8 +60,12 @@ export interface Content {
   root: string
   works: Loaded<WorkFrontmatter>[]
   posts: Loaded<PostFrontmatter>[]
+  library: Loaded<LibraryFrontmatter>[]
   pages: Record<string, Loaded<PageFrontmatter>>
 }
+
+/** 可按 slug 生成详情页的内容类型。 */
+export type ItemType = 'works' | 'posts' | 'library'
 
 /** 解析 `<slug>.<lang>.md(x)`。不合规的文件名返回 null。 */
 export function parseContentFile(name: string): { slug: string; lang: Lang } | null {
@@ -138,13 +144,20 @@ export function loadContent(root: string): Content {
   const seen = new Map<string, string>()
   const works = loadDir<WorkFrontmatter>(root, 'works', seen, workFrontmatter)
   const posts = loadDir<PostFrontmatter>(root, 'posts', seen, postFrontmatter)
+  const library = loadDir<LibraryFrontmatter>(root, 'library', seen, libraryFrontmatter)
   const pages = loadDir<PageFrontmatter>(root, 'pages', seen, pageFrontmatter)
-  const issues = [...works.issues, ...posts.issues, ...pages.issues]
+  const issues = [...works.issues, ...posts.issues, ...library.issues, ...pages.issues]
   if (issues.length) throw new ContentError(issues)
 
   const pageMap: Record<string, Loaded<PageFrontmatter>> = {}
   for (const p of pages.items) pageMap[`${p.slug}.${p.lang}`] = p
-  return { root, works: works.items, posts: posts.items, pages: pageMap }
+  return {
+    root,
+    works: works.items,
+    posts: posts.items,
+    library: library.items,
+    pages: pageMap,
+  }
 }
 
 // ---------- 查询 ----------
@@ -170,11 +183,36 @@ export const featuredWorks = (c: Content, lang: Lang, limit = 3) =>
 export const liveWorksWithSite = (c: Content, lang: Lang) =>
   worksIn(c, lang).filter((w) => w.frontmatter.status === 'live' && w.frontmatter.links.product)
 
+/** 文库按收录日期倒序。 */
+export function sortLibrary(items: Loaded<LibraryFrontmatter>[]): Loaded<LibraryFrontmatter>[] {
+  return [...items].sort(
+    (a, b) => Date.parse(b.frontmatter.added) - Date.parse(a.frontmatter.added),
+  )
+}
+
+export const libraryIn = (c: Content, lang: Lang) =>
+  sortLibrary(c.library.filter((l) => l.lang === lang))
+
+/** 某语言下文库里出现过的主题，按字母与拼音无关的字典序排列，保证输出稳定。 */
+export function topicsOf(c: Content, lang: Lang): string[] {
+  return [...new Set(libraryIn(c, lang).flatMap((l) => l.frontmatter.topics))].sort()
+}
+
+/** 某语言下某一类型的全部条目。 */
+export function itemsOf(c: Content, lang: Lang, type: ItemType) {
+  if (type === 'works') return worksIn(c, lang)
+  if (type === 'posts') return postsIn(c, lang)
+  return libraryIn(c, lang)
+}
+
 export function findWork(c: Content, slug: string, lang: Lang) {
   return c.works.find((w) => w.slug === slug && w.lang === lang)
 }
 export function findPost(c: Content, slug: string, lang: Lang) {
   return c.posts.find((p) => p.slug === slug && p.lang === lang)
+}
+export function findLibrary(c: Content, slug: string, lang: Lang) {
+  return c.library.find((l) => l.slug === slug && l.lang === lang)
 }
 export function findPage(c: Content, slug: string, lang: Lang) {
   return c.pages[`${slug}.${lang}`]
@@ -183,15 +221,17 @@ export function findPage(c: Content, slug: string, lang: Lang) {
 /** 主导航：只列出有已发布内容的栏目。 */
 export interface NavItem {
   href: string
-  key: 'works' | 'posts' | 'about' | 'contact'
+  key: 'works' | 'posts' | 'library' | 'search' | 'about' | 'contact'
 }
 export function navItems(c: Content, lang: Lang): NavItem[] {
   const prefix = lang === DEFAULT_LANG ? '' : `/${lang}`
   const items: NavItem[] = []
   if (worksIn(c, lang).length) items.push({ href: `${prefix}/works/`, key: 'works' })
   if (postsIn(c, lang).length) items.push({ href: `${prefix}/posts/`, key: 'posts' })
+  if (libraryIn(c, lang).length) items.push({ href: `${prefix}/library/`, key: 'library' })
   if (findPage(c, 'about', lang)) items.push({ href: `${prefix}/about/`, key: 'about' })
   if (findPage(c, 'contact', lang)) items.push({ href: `${prefix}/contact/`, key: 'contact' })
+  items.push({ href: `${prefix}/search/`, key: 'search' })
   return items
 }
 
@@ -199,7 +239,12 @@ export function navItems(c: Content, lang: Lang): NavItem[] {
 
 export function workRecord(item: Loaded<WorkFrontmatter>): ContentRecord {
   const f = item.frontmatter
-  const base = recordBase(item, 'works')
+  const base = recordBase(item, 'works', {
+    title: f.title,
+    summary: f.summary,
+    date: f.date,
+    updated: f.updated,
+  })
   return contentRecord.parse({
     ...base,
     role: f.role,
@@ -215,34 +260,55 @@ export function workRecord(item: Loaded<WorkFrontmatter>): ContentRecord {
 
 export function postRecord(item: Loaded<PostFrontmatter>): ContentRecord {
   return contentRecord.parse({
-    ...recordBase(item, 'posts'),
+    ...recordBase(item, 'posts', {
+      title: item.frontmatter.title,
+      summary: item.frontmatter.summary,
+      date: item.frontmatter.date,
+      updated: item.frontmatter.updated,
+    }),
     type: 'post',
     source: item.frontmatter.source,
   })
 }
 
+/** 文库记录：date 取收录日期，另带作者、原文链接和主题。 */
+export function libraryRecord(item: Loaded<LibraryFrontmatter>): ContentRecord {
+  const f = item.frontmatter
+  return contentRecord.parse({
+    ...recordBase(item, 'library', { title: f.title, summary: '', date: f.added }),
+    sourceUrl: f.url,
+    author: f.author,
+    topics: f.topics,
+    readingStatus: f.status,
+  })
+}
+
+const DIR_TYPE = { works: 'work', posts: 'post', library: 'library' } as const
+
 function recordBase(
-  item: Loaded<WorkFrontmatter> | Loaded<PostFrontmatter>,
-  dir: 'works' | 'posts',
+  item: { slug: string; lang: Lang; body: string },
+  dir: ItemType,
+  meta: { title: string; summary: string; date: string; updated?: string },
 ) {
   const href = hrefFor(item.lang, dir, item.slug)
   return {
     slug: item.slug,
-    type: dir === 'works' ? ('work' as const) : ('post' as const),
+    type: DIR_TYPE[dir],
     lang: item.lang,
-    title: item.frontmatter.title,
-    summary: item.frontmatter.summary,
-    date: item.frontmatter.date,
-    updated: item.frontmatter.updated,
+    title: meta.title,
+    summary: meta.summary,
+    date: meta.date,
+    updated: meta.updated,
     body: item.body,
     url: `${SITE_ORIGIN}${href}`,
   }
 }
 
-export function buildRecords(c: Content): { works: ContentRecord[]; posts: ContentRecord[] } {
+export function buildRecords(c: Content): Record<ItemType, ContentRecord[]> {
   return {
     works: c.works.map(workRecord),
     posts: c.posts.map(postRecord),
+    library: c.library.map(libraryRecord),
   }
 }
 
@@ -283,7 +349,7 @@ export function checkCaseHeadings(item: Loaded<WorkFrontmatter>): Issue[] {
   ]
 }
 
-const INTERNAL_LINK = /\/(?:en\/)?(works|posts)\/([^/\s)#'"]+)/g
+const INTERNAL_LINK = /\/(?:en\/)?(works|posts|library)\/([^/\s)#'"]+)/g
 
 /** 站内链接必须指向存在的 slug（任意语言）。 */
 export function checkInternalLinks(c: Content): Issue[] {
@@ -291,8 +357,9 @@ export function checkInternalLinks(c: Content): Issue[] {
   const known = {
     works: new Set(c.works.map((w) => w.slug)),
     posts: new Set(c.posts.map((p) => p.slug)),
+    library: new Set(c.library.map((l) => l.slug)),
   }
-  for (const item of [...c.works, ...c.posts, ...Object.values(c.pages)]) {
+  for (const item of [...c.works, ...c.posts, ...c.library, ...Object.values(c.pages)]) {
     for (const m of item.body.matchAll(INTERNAL_LINK)) {
       const [, dir, slug] = m
       if (!known[dir as keyof typeof known].has(slug)) {
@@ -307,8 +374,33 @@ export function checkInternalLinks(c: Content): Issue[] {
   return issues
 }
 
+/**
+ * 全文译文必须有授权说明。
+ * 对应的是法律风险而不是风格问题，所以这条是强制校验：`publishAs` 为 full 时，
+ * `rights` 必须是 licensed 或 public-domain，且 `rightsNote` 非空。
+ */
+export function checkLibraryRights(item: Loaded<LibraryFrontmatter>): Issue[] {
+  const f = item.frontmatter
+  if (f.publishAs !== 'full') return []
+  const problems: string[] = []
+  if (f.rights === 'summary-only') problems.push(`权利类型是 summary-only（${f.rights}）`)
+  if (!f.rightsNote.trim()) problems.push('缺少授权说明 rightsNote')
+  if (problems.length === 0) return []
+  return [
+    {
+      file: item.file,
+      path: '(frontmatter)',
+      message: `发布形式为全文译文，但${problems.join('，且')}。没有全文转载权利的条目请把 publishAs 改为 summary`,
+    },
+  ]
+}
+
 /** 生成公开索引之前的全部校验。 */
 export function validateContent(c: Content): void {
-  const issues = [...c.works.flatMap(checkCaseHeadings), ...checkInternalLinks(c)]
+  const issues = [
+    ...c.works.flatMap(checkCaseHeadings),
+    ...c.library.flatMap(checkLibraryRights),
+    ...checkInternalLinks(c),
+  ]
   if (issues.length) throw new ContentError(issues)
 }

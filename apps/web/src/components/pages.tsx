@@ -1,12 +1,20 @@
 import type { Lang } from '@lumiq/shared'
 import Link from 'next/link'
 import { MDXRemote } from 'next-mdx-remote/rsc'
-import { featuredWorks, findPage, liveWorksWithSite, postsIn, worksIn } from '@/lib/content'
-import { messagesFor } from '@/lib/messages'
+import {
+  featuredWorks,
+  findLibrary,
+  findPage,
+  liveWorksWithSite,
+  postsIn,
+  worksIn,
+} from '@/lib/content'
+import { formatDate, messagesFor } from '@/lib/messages'
 import { getContent } from '@/lib/site'
 import { hrefFor } from '@/lib/urls'
+import { ContactForm } from './contact-form'
 import { mdxComponents } from './mdx'
-import { Card, CardList, DateLine, PageTitle } from './site'
+import { Card, CardList, DateLine, PageTitle } from './ui'
 
 interface PageProps {
   lang: Lang
@@ -252,6 +260,54 @@ export function SimplePage({ lang, slug }: SlugProps) {
       )}
       <div className="prose">
         <MDXRemote source={page.body} components={mdxComponents(lang)} />
+      </div>
+      {/* 联系页在正文之后接留言表单；表单提交到同源的内容服务 */}
+      {slug === 'contact' && <ContactForm lang={lang} />}
+    </>
+  )
+}
+
+/** 文库条目页：出处信息块在正文之前。 */
+export function LibraryEntryPage({ lang, slug }: SlugProps) {
+  const entry = findLibrary(getContent(), slug, lang)
+  if (!entry) return null
+  const t = messagesFor(lang).library
+  const f = entry.frontmatter
+
+  const facts: [string, React.ReactNode][] = [
+    [
+      t.original,
+      <a key="original" href={f.url} target="_blank" rel="noopener noreferrer">
+        {f.originalTitle}
+      </a>,
+    ],
+    [t.author, f.author],
+    [t.rights, `${t.rightsLabel[f.rights]}${f.rightsNote ? ` · ${f.rightsNote}` : ''}`],
+    [t.translation, f.translationNote || t.noTranslation],
+    [t.readingLabel, t.reading[f.status]],
+  ]
+  if (f.publishedAt) facts.splice(2, 0, [t.publishedAt, formatDate(f.publishedAt, lang)])
+
+  return (
+    <>
+      <PageTitle title={f.title} summary={f.originalTitle} />
+      {/* 出处信息块：原文链接、作者、权利与翻译说明都在正文之前 */}
+      <dl className="mb-8 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        {facts.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-ink-muted">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        {f.topics.length > 0 && (
+          <div className="contents">
+            <dt className="text-ink-muted">{t.topics}</dt>
+            <dd>{f.topics.join(' / ')}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="prose">
+        <MDXRemote source={entry.body} components={mdxComponents(lang)} />
       </div>
     </>
   )

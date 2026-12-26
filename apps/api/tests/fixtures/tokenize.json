@@ -1,0 +1,92 @@
+[
+  {
+    "text": "知识库",
+    "tokens": ["知识", "识库"]
+  },
+  {
+    "text": "猫",
+    "tokens": ["猫"]
+  },
+  {
+    "text": "Hello, World 2026!",
+    "tokens": ["hello", "world", "2026"]
+  },
+  {
+    "text": "用 LangGraph 做 Agent 编排",
+    "tokens": ["用", "langgraph", "做", "agent", "编排"]
+  },
+  {
+    "text": "RAG 与 pgvector：为什么在百万级以内不单独上向量库",
+    "tokens": [
+      "rag",
+      "与",
+      "pgvector",
+      "为什",
+      "什么",
+      "么在",
+      "在百",
+      "百万",
+      "万级",
+      "级以",
+      "以内",
+      "内不",
+      "不单",
+      "单独",
+      "独上",
+      "上向",
+      "向量",
+      "量库"
+    ]
+  },
+  {
+    "text": "PostFlow v0.1（macOS / Windows）",
+    "tokens": ["postflow", "v0", "1", "macos", "windows"]
+  },
+  {
+    "text": "可溯源的问答 Agent，引用校验不过就拒答。",
+    "tokens": [
+      "可溯",
+      "溯源",
+      "源的",
+      "的问",
+      "问答",
+      "agent",
+      "引用",
+      "用校",
+      "校验",
+      "验不",
+      "不过",
+      "过就",
+      "就拒",
+      "拒答"
+    ]
+  },
+  {
+    "text": "",
+    "tokens": []
+  },
+  {
+    "text": "   ",
+    "tokens": []
+  },
+  {
+    "text": "１２３ ＡＢＣ",
+    "tokens": []
+  },
+  {
+    "text": "颜文字(＾▽＾)与 Emoji 🚀",
+    "tokens": ["颜文", "文字", "与", "emoji"]
+  },
+  {
+    "text": " 日本語のテキスト ひらがな カタカナ 漢字",
+    "tokens": ["日本", "本語", "漢字"]
+  },
+  {
+    "text": "don't stop-me_now",
+    "tokens": ["don", "t", "stop", "me_now"]
+  },
+  {
+    "text": "a1b2_c3",
+    "tokens": ["a1b2_c3"]
+  }
+]

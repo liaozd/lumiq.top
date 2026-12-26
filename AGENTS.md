@@ -4,68 +4,96 @@
 
 ## 这是什么
 
-`www.lumiq.top` 的个人总入口站点：作品案例、文章、关于、联系，中文在根路径，英文在 `/en/`。访客多数从深链接直达案例页。Next.js 静态导出，Docker 单镜像部署，前面的 nginx 不在本仓库内。
+`www.lumiq.top` 的个人总入口：作品案例、文章、文库、关于、联系，是一个 Next.js 静态站；外加一个 Python 服务 `apps/api`，提供内容接口、MCP、站内问答 Agent 和联系留言。中文在根路径，英文在 `/en/`。访客多数从深链接直达案例页。
+
+一个 Docker 镜像、两个进程（web、worker），前面的 nginx 不在本仓库内。GitHub public 仓库。
 
 ## 命令
 
-在仓库根目录：
+在仓库根目录（前端）：
 
 ```sh
 pnpm install
-pnpm lint         # Biome（只检查代码文件，不碰 Markdown 和 content/）
+pnpm lint         # Biome，只检查代码文件
 pnpm typecheck    # pnpm -r typecheck
-pnpm test         # Vitest：内容层、schema、语言切换
-pnpm build        # apps/web：先跑内容校验与索引生成，再 next build
+pnpm test         # Vitest：内容层、schema、搜索、语言切换
+pnpm build        # 先校验内容并生成索引，再 next build
 ```
 
-在 `apps/web` 下：`pnpm dev` 本地开发，`pnpm content` 只生成公开索引。
+在 `apps/api` 下（服务）：
 
-镜像在仓库根目录构建：`docker build -f apps/web/Dockerfile .`。
+```sh
+uv sync
+uv run ruff check .
+uv run mypy src
+uv run pytest                          # 设置 TEST_DATABASE_URL 才跑数据库相关的测试
+uv run alembic upgrade head            # 业务表
+uv run python -m lumiq_api.worker --apply-schema   # 队列的表，只需一次
+uv run uvicorn lumiq_api.main:app --port 8000
+```
+
+Python 依赖装得慢时，是 uv 不读 pip 的镜像配置：临时加 `UV_INDEX_URL` 指向镜像源，不要写进仓库。
+
+镜像在仓库根目录构建：`docker build -f apps/api/Dockerfile .`。
 
 ## 目录
 
 ```
 content/            唯一的公开内容来源. push 即公开
   works/  posts/    <slug>.<zh|en>.md(x)
-  pages/            about / contact / home（首页只用 home 的标题和摘要）
-  media/            图片
+  library/          文库条目 <slug>.<lang>.md(x)，一个来源一个文件
+  pages/            about / contact / home
   _templates/       不发布, 新建内容照着抄
 packages/shared/    frontmatter 的 Zod schema 和公开索引记录的类型
-apps/web/           Next.js. src/lib/content.ts 是内容层, scripts/build-content.ts 生成 /content/*.json
+apps/web/           Next.js 静态站. src/lib/content.ts 是内容层, src/lib/search.ts 是搜索索引
+apps/api/           Python 服务. content/services.py 是唯一的内容实现, api/ mcp/ agent/ 都只调它
 infra/nginx/        给外部 nginx 的配置建议, 不进部署链路
 openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应的 change
 ```
 
 规则：`content/` 不属于任何一个 app；一个 app 没有真实的页面或接口之前不建目录。
 
-## 三条边界
+## 四条边界
 
 改动前先确认没有破坏它们：
 
-1. **内容是带 schema 的数据。** `content/` 里的 MDX 在构建时同时产出页面和 `/content/*.json`。将来的 API、MCP、小程序都读这份索引，页面只是读者之一。不要把内容搬进数据库或只在页面里硬编码。
-2. **web 没有服务端逻辑。** `apps/web` 是静态导出，运行时没有 Node 进程，没有 API 路由和 middleware。服务端能力留给以后的 `apps/api`。
-3. **`apps/web` 只做渲染和浏览器端组件。** 不要在这里写业务逻辑。
+1. **内容是带 schema 的数据。** `content/` 里的 MDX 在构建时同时产出页面和 `/content/*.json`。页面、内容接口、MCP、Agent 都读这份索引。不要把内容搬进数据库，也不要只在页面里硬编码。
+2. **web 没有服务端逻辑。** `apps/web` 是静态导出，运行时没有 Node 进程，没有 API 路由和 middleware。它的页面只渲染，并通过浏览器调用同源的 `/api/v1`。
+3. **服务端能力只有一个实现。** `apps/api/src/lumiq_api/content/services.py` 是唯一的内容实现，REST、MCP、Agent 都只调它。新增能力先加在这里。
+4. **内容在 git，状态在数据库。** `apps/api` 只读站点发布的索引文件，数据库里只有用量、预算计数和留言，不放任何内容正文。
 
 ## 内容规则
 
 - frontmatter 不合规、案例正文的前六个二级标题不是"问题 / 本人角色 / 技术方案 / 可验证结果 / 演示·代码·截图 / 边界与不足"、站内链接指向不存在的 slug，这三种情况都会让构建失败。错误信息里有文件路径和字段。
-- 某语言没有内容的页面不生成；主导航只列出有内容的栏目。
+- 某语言没有内容的页面不生成；主导航只列出有内容的栏目（搜索除外，始终存在）。
+- 文库条目 `publishAs: full` 时，`rights` 必须是 `licensed` 或 `public-domain` 且填写 `rightsNote`，否则构建失败。没有全文转载权利的只能发摘要或批注。
+- 批注默认就是公开的，没有私有开关。不想公开的笔记不要写进仓库。
 - 案例 frontmatter 的 `links.product` 存在时案例页只外链；没有站点而 `download` 存在时提供下载入口。案例页不出现定价或订阅。
-- 不想公开的批注不要放进 `content/`，留在仓库外。
 
-## 写代码的约定
+## 前端约定
 
 - TypeScript strict，Biome 管格式和 lint：单引号，不加分号，行宽 100。
 - 注释和文档用中文，标识符用英文。
-- 需要读 `content/` 的逻辑写成接收 `root` 参数的纯函数（见 `src/lib/content.ts`），页面和构建脚本共用，测试用临时目录做夹具。
+- 读 `content/` 的逻辑写成接收 `root` 参数的纯函数（`apps/web/src/lib/content.ts`），页面和构建脚本共用，测试用临时目录做夹具。
 - 站内地址一律通过 `src/lib/urls.ts` 的 `hrefFor` 生成，不要手拼 `/en/`。
-- 客户端组件不能 import `@/lib/content`（里面有 `node:fs`），只用 `@/lib/urls`。
-- 重库（three.js、地图）以后只能放在 `src/components/demos/` 里懒加载。
+- 客户端组件不能 import `@/lib/content`（里面有 `node:fs`）。展示组件从 `@/components/ui` 引入；`@/components/site` 只给服务端组件用。
+- 搜索索引在构建时生成，gzip 后上限 300 KB，超限时先缩短 `BODY_LIMIT`。
+- `apps/web` 的 `tokenize` 和 `apps/api` 的 `content/tokenize.py` 必须逐字一致。改了 TS 侧之后运行 `pnpm --filter @lumiq/web exec tsx scripts/dump-tokenize.mjs` 重新生成夹具，Python 测试会对照它。
+
+## 服务端约定
+
+- Agent 的每一道防线都是代码，不是提示词：只检索作品和文章（文库不进上下文）；回答里的站内链接必须来自检索结果，否则整段替换；没有写工具；三类硬限制（每地址每日次数、全站每日 token、单次输出上限）在调用模型之前判断。
+- 限流用的客户端地址先加盐哈希再存。用量表不记任何提问或回答的文本。
+- 是否信任转发头由 `TRUST_PROXY` 决定，默认不信任。不要给 uvicorn 开 `--proxy-headers`。
+- 新增配置项：加到 `settings.py`，同时更新 `.env.example`（只放占位符），有测试对照两者。
+- 数据库结构用 Alembic 迁移管理，迁移独立执行，不放进容器启动脚本。
+- 功能默认关闭：`ENABLE_AGENT`、`ENABLE_MCP`；前端问答页还要构建期变量 `NEXT_PUBLIC_ENABLE_ASK=1`。
+- ruff 行宽 100；`api/` 下的 `Depends` 用法和 `agent/graph.py` 里的长中文文案已在 `pyproject.toml` 里豁免。
 
 ## 公开仓库
 
-GitHub public。不要提交 `.env`、密钥、数据库地址、内网 IP、任何账号；不要把它们写进文档或本文件。需要环境变量时提供只含占位符的 `.env.example`。CI 里有 gitleaks 扫描。
+不要提交 `.env`、密钥、数据库地址、内网 IP、任何账号，也不要把它们写进文档或本文件。需要环境变量时提供只含占位符的 `.env.example`。CI 里有 gitleaks 扫描。
 
-## 规划
+## 现状
 
-当前阶段只交付静态站。`apps/api`（FastAPI + PostgreSQL）、Agent、MCP、文库页面、小程序都不在本阶段范围，规划见 `openspec/changes/add-personal-site-phase-1/design.md`。
+文库与站内搜索已实现，等站长提供首批条目。`apps/api` 的代码已落地：内容接口、MCP、Agent、联系留言、定时任务。还没有验证的：Docker 镜像的实际构建与运行、用真实模型跑 Agent、外部 nginx 联调、CI 在 GitHub 上跑通。详见 `openspec/changes/add-platform-api/tasks.md`。

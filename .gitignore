@@ -20,3 +20,11 @@ coverage/
 
 # generated content index (output of pnpm build)
 apps/web/public/content/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

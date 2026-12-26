@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { contentRecord, pageFrontmatter, postFrontmatter, workFrontmatter } from './index'
+import {
+  contentRecord,
+  libraryFrontmatter,
+  pageFrontmatter,
+  postFrontmatter,
+  workFrontmatter,
+} from './index'
 
 const work = {
   title: '仓记',
@@ -75,5 +81,55 @@ describe('contentRecord', () => {
       delete rest[key]
       expect(contentRecord.safeParse(rest).success, key).toBe(false)
     }
+  })
+
+  it('文库记录带类型 library', () => {
+    const base = {
+      slug: 'a',
+      type: 'library',
+      lang: 'zh',
+      title: 't',
+      summary: '',
+      date: '2026-01-01',
+      body: '',
+      url: 'https://www.lumiq.top/library/a/',
+    }
+    expect(
+      contentRecord.safeParse({ ...base, author: 'x', sourceUrl: 'https://e.com/a', topics: ['t'] })
+        .success,
+    ).toBe(true)
+  })
+})
+
+describe('libraryFrontmatter', () => {
+  const entry = {
+    title: '中文标题',
+    originalTitle: 'Original',
+    author: '作者',
+    url: 'https://example.com/original',
+    sourceKind: 'article',
+    originalLang: 'en',
+    rights: 'summary-only',
+    publishAs: 'summary',
+    added: '2026-12-26',
+    status: 'reading',
+  }
+
+  it('接受合法输入并填上默认值', () => {
+    const r = libraryFrontmatter.parse(entry)
+    expect(r.topics).toEqual([])
+    expect(r.rightsNote).toBe('')
+  })
+
+  it('缺少作者或原文链接时失败并指出字段', () => {
+    for (const key of ['author', 'url'] as const) {
+      const r = libraryFrontmatter.safeParse({ ...entry, [key]: undefined })
+      expect(r.success).toBe(false)
+      if (!r.success) expect(r.error.issues[0].path).toEqual([key])
+    }
+  })
+
+  it('原文链接必须是合法地址', () => {
+    expect(libraryFrontmatter.safeParse({ ...entry, url: 'not-a-url' }).success).toBe(false)
   })
 })
