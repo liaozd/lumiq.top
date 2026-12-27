@@ -3,20 +3,19 @@
 #
 # 顺序：本机构建镜像 → 传到远程 → 远程起 migrate + web → 本机起 worker。
 # 远程先起，是因为迁移和队列的表都在远程写，worker 要等表存在之后才连得上。
-# 只用 ansible 内置模块。准备步骤见 README.md。
+# 只用 ansible 内置模块。清单和全部配置在 deploy.ini（见 deploy.example.ini），根目录的 ansible.cfg
+# 已经指向它。准备步骤见 README.md。
 
 - name: 构建镜像
   hosts: worker
   gather_facts: false
-  vars_files:
-    - vars/deploy.yml
   vars:
     repo_dir: "{{ playbook_dir | dirname | dirname }}"
     # 默认用当前提交的短哈希做标签；LUMIQ_TAG 可以覆盖
     image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
     image: "lumiq:{{ image_tag }}"
     archive: "/tmp/lumiq-{{ image_tag }}.tgz"
-    # 在 arm64 机器上给 x86_64 的远程构建时设成 linux/amd64，见 vars/deploy.yml
+    # 在 arm64 机器上给 x86_64 的远程构建时设成 linux/amd64，见 deploy.ini
     platform_args: "{{ '--platform ' ~ lumiq_platform if lumiq_platform | default('') else '' }}"
   tasks:
     - name: 镜像已存在就跳过（重复执行时不用重新构建）
@@ -45,8 +44,6 @@
 - name: 把镜像传到远程
   hosts: web
   gather_facts: false
-  vars_files:
-    - vars/deploy.yml
   vars:
     repo_dir: "{{ playbook_dir | dirname | dirname }}"
     image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
@@ -84,8 +81,6 @@
 - name: 远程：migrate + web
   hosts: web
   gather_facts: false
-  vars_files:
-    - vars/deploy.yml
   vars:
     repo_dir: "{{ playbook_dir | dirname | dirname }}"
     image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
@@ -143,10 +138,9 @@
 - name: 本机：worker
   hosts: worker
   gather_facts: false
-  # 部署目录在 /opt 下时普通用户写不了：在 vars/deploy.yml 里把 lumiq_worker_become 设为 true
-  become: "{{ lumiq_worker_become | default(false) }}"
-  vars_files:
-    - vars/deploy.yml
+  # 部署目录在 /opt 下时普通用户写不了：在 deploy.ini 里把 lumiq_worker_become 设为 True
+  # INI 里的值是字符串，要转成布尔
+  become: "{{ lumiq_worker_become | default(false) | bool }}"
   vars:
     repo_dir: "{{ playbook_dir | dirname | dirname }}"
     image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"

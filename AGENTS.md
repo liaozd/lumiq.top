@@ -36,7 +36,7 @@ Python 依赖装得慢时，是 uv 不读 pip 的镜像配置：临时加 `UV_IN
 
 镜像在仓库根目录构建：`docker build -f apps/api/Dockerfile .`。
 
-部署：在跑 worker 的那台机器上执行 `ansible-playbook -i infra/ansible/inventory.ini infra/ansible/deploy.yml`，见 `infra/ansible/README.md`。远程地址和密码只在两个被忽略的文件里。
+部署：在跑 worker 的那台机器的仓库根目录执行 `ansible-playbook infra/ansible/deploy.yml`（根目录 `ansible.cfg` 指向 `infra/ansible/deploy.ini`），见 `infra/ansible/README.md`。远程地址和密码只在 `deploy.ini` 这一个被忽略的文件里。
 
 本地整站跑通：`scripts/dev.sh`（构建镜像 → 迁移 → 起 web，用 SQLite，端口被占时自动往后找）。配置分两份，都不进仓库：根目录 `.env` 是真实数据库（compose 默认读，占位符在 `.env.example`），`.env.local` 是本地 SQLite（`dev.sh` 生成并使用）。设了 `TEST_DATABASE_URL` 时数据库测试改跑那个库，CI 两种都跑。裸机启动和更多说明见 `apps/api/README.md`。
 
@@ -52,7 +52,7 @@ packages/shared/    frontmatter 的 Zod schema 和公开索引记录的类型
 apps/web/           Next.js 静态站. src/lib/content.ts 是内容层, src/lib/search.ts 是搜索索引
 apps/api/           Python 服务. content/services.py 是唯一的内容实现, api/ mcp/ agent/ 都只调它
 infra/nginx/        给外部 nginx 的配置建议, 不进部署链路
-infra/ansible/      部署剧本. 真实清单和数据库配置在 inventory.ini / vars/deploy.yml, 已被忽略, 只提交 example
+infra/ansible/      部署剧本. 真实清单和数据库配置都在 deploy.ini, 已被忽略, 只提交 deploy.example.ini
 openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应的 change
 ```
 

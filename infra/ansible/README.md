@@ -34,30 +34,35 @@
 
 ## 第一次准备
 
+只有**一个**文件要填：
+
 ```sh
-cd infra/ansible
-cp inventory.example.ini inventory.ini       # 填远程地址、ssh 端口、用户（默认 root）
-cp vars/deploy.example.yml vars/deploy.yml   # 填数据库地址、账号、密码
+cp infra/ansible/deploy.example.ini infra/ansible/deploy.ini
 ```
 
-这两个文件已被 git 忽略，远程地址和密码只存在本地这台机器上。`deploy.yml` 里的项：
+它既是 Ansible 的清单（远程地址、ssh 端口），也是全部部署配置（数据库、进程数、目录）。仓库根目录的 `ansible.cfg` 已经指向它，所以不用再传 `-i`。这个文件已被 git 忽略，远程地址和密码只存在本地这台机器上。
+
+`deploy.ini` 里的项：
 
 | 变量 | 说明 |
 |---|---|
+| `[web]` 下的 `ansible_host` / `ansible_port` / `ansible_user` | 远程机器的地址、ssh 端口、用户 |
 | `lumiq_web_dir` / `lumiq_worker_dir` | 两台机器上的部署目录，默认都是 `/opt/lumiq` |
-| `lumiq_worker_become` | 本机这组任务是否用 sudo，默认 `true`（部署目录在 `/opt` 下）。改了 `lumiq_worker_dir` 到自己有权限的路径就可以设为 `false` |
+| `lumiq_worker_become` | 本机这组任务是否用 sudo，默认 `True`（部署目录在 `/opt` 下）。改了 `lumiq_worker_dir` 到自己有权限的路径就可以设为 `False` |
 | `lumiq_port` | web 在远程监听的端口 |
 | `lumiq_web_workers` | uvicorn 进程数，每个约 130 MB |
-| `lumiq_db_private_host` | web 连数据库用的内网地址 |
-| `lumiq_db_public_host` | worker 连数据库用的公网地址 |
+| `lumiq_db_host` | 数据库地址，web 和 worker 都从外网连（两台机器不在同一个网段） |
+| `lumiq_db_port` / `lumiq_db_name` / `lumiq_db_user` / `lumiq_db_password` | 数据库端口、库、账号、密码 |
 | `lumiq_platform` | 本机和远程架构不一样时填 `linux/amd64`，一样留空 |
+
+值里有冒号、等号或空格时整个值要加引号，比如 `lumiq_db_password="abc:def"`。
 
 数据库本身不归这个剧本管：库、角色、迁移的权限要先有（迁移由远程的一次性 `migrate` 服务执行）。
 
 ## 部署
 
 ```sh
-ansible-playbook -i infra/ansible/inventory.ini infra/ansible/deploy.yml
+ansible-playbook infra/ansible/deploy.yml      # 在仓库根目录执行
 ```
 
 顺序是：本机构建 → 传到远程 → 远程 `migrate` + `web` → 本机 `worker`。远程先起，因为迁移和队列的表都在那边写，worker 要等表存在之后才连得上。

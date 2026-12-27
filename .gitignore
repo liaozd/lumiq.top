@@ -13,9 +13,8 @@ coverage/
 !.env.example
 *.pem
 
-# ansible 的真实清单（远程地址）和部署配置（数据库地址、密码），只提交 example
-infra/ansible/inventory.ini
-infra/ansible/vars/deploy.yml
+# ansible 的真实清单和部署配置（远程地址、数据库地址、密码）都在这一个文件里，只提交 example
+infra/ansible/deploy.ini
 
 # tooling
 *.tsbuildinfo
