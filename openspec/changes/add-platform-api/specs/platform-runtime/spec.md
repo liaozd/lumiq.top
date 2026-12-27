@@ -6,12 +6,20 @@
 
 ## ADDED Requirements
 
-### Requirement: 一个镜像，两种进程
-项目 MUST 用同一个镜像提供 web 进程和 worker 进程。web 进程 MUST 在单个端口上同时提供静态页面、内容接口、MCP、Agent 和健康检查；worker 进程 MUST 执行定时任务。运行时镜像 MUST NOT 包含 Node、构建工具链和前端源码。
+### Requirement: 一个镜像，默认一个进程
+项目 MUST 用同一个镜像提供 web 进程。web 进程 MUST 在单个端口上同时提供静态页面、内容接口、MCP、Agent 和健康检查，并 MUST 在进程内执行定时任务（站长决定不单独起 worker 进程，省内存）。项目 MUST 仍能以独立进程运行定时任务，供 web 多副本时使用；此时 web 进程 MUST 关闭进程内的定时任务，避免重复执行。运行时镜像 MUST NOT 包含 Node、构建工具链和前端源码。
 
 #### Scenario: 启动 web 进程
 - **WHEN** 运行 web 进程并访问根路径、一个案例页和一个内容接口
 - **THEN** 三者都从同一个端口返回正确结果
+
+#### Scenario: 定时任务随 web 进程运行
+- **WHEN** 启动 web 进程并配置了数据库
+- **THEN** 定时任务在同一个进程里被调度，不需要另起进程；进程日志里能看到定时任务已启动
+
+#### Scenario: 拆成独立的定时任务进程
+- **WHEN** 设置 `EMBEDDED_WORKER=false` 启动 web 进程，并另起 worker 进程
+- **THEN** web 进程不执行定时任务，由 worker 进程执行
 
 #### Scenario: 目录形式的地址仍然有效
 - **WHEN** 访客请求不带尾部斜杠的页面地址

@@ -1,14 +1,14 @@
 """
-限流与预算。全部落在 PostgreSQL 的按天计数表上，先扣后用。
+限流与预算。全部落在数据库的按天计数表上，先扣后用。
 没有数据库时所有检查都返回 False：功能"未就绪"，而不是放行。
 """
 
 from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects import postgresql, sqlite
 
-from ..db import database_url, session_scope
+from ..db import database_url, get_engine, session_scope
 from ..models import DailyCounter, UsageEvent
 
 KIND_AGENT = "agent"
@@ -21,8 +21,14 @@ def today() -> date:
 
 
 def day_key(name: str, scope: str, day: date) -> str:
-    """按天滚动的限流键。scope 一般是脱敏后的客户端地址。"""
+    """按天滚动的限流键。scope 一般是客户端地址。"""
     return f"{name}:{scope}:{day.isoformat()}"
+
+
+def _upsert(table):
+    """计数表的 upsert。两种库的写法同名，只是模块不同，按当前引擎的方言选。"""
+    module = sqlite if get_engine().dialect.name == "sqlite" else postgresql
+    return module.insert(table)
 
 
 async def check_and_consume(name: str, scope: str, limit: int, day: date | None = None) -> bool:
@@ -33,7 +39,7 @@ async def check_and_consume(name: str, scope: str, limit: int, day: date | None 
     key = day_key(name, scope, day)
     async with session_scope() as session:
         await session.execute(
-            insert(DailyCounter)
+            _upsert(DailyCounter)
             .values(day=day, key=key, value=1)
             .on_conflict_do_update(
                 index_elements=[DailyCounter.day, DailyCounter.key],
@@ -94,7 +100,7 @@ async def reserve_tokens(count: int, budget: int, day: date | None = None) -> bo
     key = day_key("agent_tokens", "global", day)
     async with session_scope() as session:
         await session.execute(
-            insert(DailyCounter)
+            _upsert(DailyCounter)
             .values(day=day, key=key, value=count)
             .on_conflict_do_update(
                 index_elements=[DailyCounter.day, DailyCounter.key],
@@ -117,15 +123,15 @@ async def reserve_tokens(count: int, budget: int, day: date | None = None) -> bo
 
 
 async def record_usage(
-    kind: str, ip_hash: str | None, tokens: int = 0, latency_ms: int | None = None
+    kind: str, client_ip: str | None, tokens: int = 0, latency_ms: int | None = None
 ) -> None:
-    """记一次调用。只有次数、token、耗时和脱敏地址，没有任何文本。"""
+    """记一次调用。只有次数、token、耗时和客户端地址，没有任何文本。"""
     if not database_url():
         return
     async with session_scope() as session:
         session.add(
             UsageEvent(
-                day=today(), kind=kind, ip_hash=ip_hash, tokens=tokens, latency_ms=latency_ms
+                day=today(), kind=kind, client_ip=client_ip, tokens=tokens, latency_ms=latency_ms
             )
         )
         await session.commit()

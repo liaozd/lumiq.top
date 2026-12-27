@@ -1,9 +1,10 @@
-"""Agent 的 HTTP 接口：用脚本化的模型走通 SSE，并验证三类硬限制都在调用模型之前生效。"""
+"""Agent 的 HTTP 接口：用脚本化的模型走通 SSE，并验证三类硬限制都在调用模型之前生效。
+
+和 test_db.py 一样，没设 TEST_DATABASE_URL 时跑在临时 SQLite 上。
+"""
 
 import json
-import os
 
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -13,10 +14,6 @@ from lumiq_api.main import create_app
 from lumiq_api.settings import get_settings
 
 CANGJI = "https://www.lumiq.top/works/cangji/"
-
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("TEST_DATABASE_URL"), reason="需要 TEST_DATABASE_URL"
-)
 
 
 class ScriptedModel:
@@ -33,11 +30,11 @@ class ScriptedModel:
 
 
 @pytest_asyncio.fixture
-async def agent_client(store, db, monkeypatch):
+async def agent_client(store, db, db_url, monkeypatch):
     for name, value in {
         "ENABLE_AGENT": "true",
-        "DATABASE_URL": os.environ["TEST_DATABASE_URL"],
-        "IP_HASH_SALT": "test-salt",
+        "EMBEDDED_WORKER": "false",
+        "DATABASE_URL": db_url,
         "LLM_API_KEY": "test-key",
         "LLM_MODEL": "test-model",
         "LLM_BASE_URL": "http://127.0.0.1:9/v1",
@@ -106,17 +103,34 @@ async def test_usage_has_no_conversation_text(agent_client):
     summary = await limiter.usage_summary()
     assert summary["agent"]["requests"] == 1 and summary["agent"]["tokens"] == 600
     stored = await _all_usage_text()
-    assert "应该被忘掉" not in stored
+    assert "应该被忘掉" not in stored and "提问" not in stored
+
+
+async def test_client_ip_is_stored_in_plain_text(agent_client):
+    """站长决定不做脱敏：存的就是请求的来源地址本身，用来按地址限流。"""
+    from sqlalchemy import select
+
+    from lumiq_api.db import session_scope
+    from lumiq_api.models import UsageEvent
+
+    c, _ = agent_client
+    await c.post("/api/v1/agent/chat", json={"message": "你好"})
+    async with session_scope() as session:
+        ips = (await session.scalars(select(UsageEvent.client_ip))).all()
+    # 点分 IPv4 或带冒号的 IPv6，而不是一串 16 位十六进制的哈希
+    assert ips and all(ip.count(".") == 3 or ":" in ip for ip in ips), ips
 
 
 async def _all_usage_text() -> str:
-    from sqlalchemy import text
+    """用量表里所有列的文本拼起来。用 ORM 取值，不依赖某一种库的整行转文本语法。"""
+    from sqlalchemy import select
 
     from lumiq_api.db import session_scope
+    from lumiq_api.models import UsageEvent
 
     async with session_scope() as session:
-        rows = await session.execute(text("select cast(usage_events as text) from usage_events"))
-    return " ".join(r[0] for r in rows)
+        rows = (await session.scalars(select(UsageEvent))).all()
+    return " ".join(str(getattr(r, c.name)) for r in rows for c in UsageEvent.__table__.columns)
 
 
 async def test_agent_route_404_when_disabled(client):

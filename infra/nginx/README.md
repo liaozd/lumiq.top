@@ -1,19 +1,21 @@
 # 外部 nginx 配置建议
 
-镜像在仓库内（`apps/api/Dockerfile`），对外只暴露一个端口：一个 Python 进程同时托管静态页面、内容接口、MCP 和 Agent，另有一个 worker 进程跑定时任务。容器前面那一层反向代理不在本仓库的部署链路里，这里只给出必须配置的三项。
+镜像在仓库内（`apps/api/Dockerfile`），对外只暴露一个端口：一个 Python 进程同时托管静态页面、内容接口、MCP、Agent，定时任务也跑在它里面。容器前面那一层反向代理不在本仓库的部署链路里，这里只给出必须配置的三项。
 
 在仓库根目录构建并运行：
 
 ```sh
-cp apps/api/.env.example .env   # 填入真实值，.env 不进仓库
+cp .env.example .env   # 填入真实值，.env 不进仓库
 docker compose build
-# 迁移独立执行，不放在容器启动脚本里，避免多副本重复迁移
-docker compose run --rm web uv run alembic upgrade head
-docker compose run --rm web uv run python -m lumiq_api.worker --apply-schema
-docker compose up -d
+docker compose up -d            # 一次性服务 migrate 先跑迁移和队列的表，跑完 web 才起
+docker compose logs migrate     # 确认迁移成功
 curl -i http://127.0.0.1:8000/healthz
 curl -i http://127.0.0.1:8000/readyz
 ```
+
+迁移不在 web 的启动脚本里：它是独立的一次性容器，只跑一次，多副本时也不会重复迁移。要单独重跑用 `docker compose run --rm migrate`。
+
+`DATABASE_URL` 用数据库的内网地址。数据库和 web 在同一台机器时不要绕公网 IP；数据库容器的端口也不要对公网开放。
 
 ## 1. 转发客户端 IP 与协议头
 

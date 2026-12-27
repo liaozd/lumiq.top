@@ -1,12 +1,14 @@
-"""需要 PostgreSQL 的测试：设置了 TEST_DATABASE_URL 才会跑。"""
+"""需要数据库的测试。
+
+没设 TEST_DATABASE_URL 时跑在临时 SQLite 上，本机不装 PostgreSQL 也能跑完；
+设了就跑在那个库上（CI 里是和生产同款的 PostgreSQL）。
+"""
 
 import asyncio
-import os
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import inspect
 
 from lumiq_api.budget import limiter
 from lumiq_api.db import session_scope
@@ -14,38 +16,36 @@ from lumiq_api.inquiries import service as inquiries
 from lumiq_api.inquiries.service import InquiryError
 from lumiq_api.models import UsageEvent
 
-TABLES_IN_SCHEMA = (
-    "select table_name from information_schema.tables where table_schema = current_schema()"
-)
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("TEST_DATABASE_URL"), reason="需要 TEST_DATABASE_URL"
-)
+async def test_migration_creates_all_tables(db_url, monkeypatch, tmp_path):
+    """对空库执行迁移，得到全部表；降级后清空。
 
-
-async def test_migration_creates_all_tables(db):
-    """对空库执行迁移，得到全部表；降级后清空。迁移跑在测试库的默认 schema 上。"""
+    PostgreSQL 上迁移跑在测试库的默认 schema 上，和 `db` 夹具用的 lumiq_test 互不干扰。
+    SQLite 没有 schema 可以隔离，所以迁移用单独的空文件。
+    """
     from alembic.config import Config
 
     from alembic import command
+    from lumiq_api.db import build_engine, is_sqlite
+    from lumiq_api.settings import get_settings
+    from tests.conftest import sqlite_url_to
 
-    url = os.environ["TEST_DATABASE_URL"]
+    url = sqlite_url_to(tmp_path / "migrate.db") if is_sqlite(db_url) else db_url
+    # Alembic 的 env.py 从 DATABASE_URL 读连接串；测试和 CI 只设了 TEST_DATABASE_URL
+    monkeypatch.setenv("DATABASE_URL", url)
+    get_settings.cache_clear()
     config = Config("alembic.ini")
     # Alembic 的命令内部会 asyncio.run，不能在测试的事件循环里直接调用
     await asyncio.to_thread(command.upgrade, config, "head")
-    admin = create_async_engine(url)
     try:
-        async with admin.connect() as conn:
-            rows = await conn.execute(text(TABLES_IN_SCHEMA))
-        assert {r[0] for r in rows} >= {
-            "usage_events",
-            "daily_counters",
-            "inquiries",
-            "alembic_version",
-        }
+        engine = build_engine(url)
+        async with engine.connect() as conn:
+            names = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
+        await engine.dispose()
+        assert names >= {"usage_events", "daily_counters", "inquiries", "alembic_version"}
     finally:
-        await admin.dispose()
         await asyncio.to_thread(command.downgrade, config, "base")
+        get_settings.cache_clear()
 
 
 async def test_rate_limit_is_counted_per_day(db):
@@ -85,7 +85,7 @@ async def test_usage_records_carry_no_text(db):
         rows = (await session.scalars(select(UsageEvent))).all()
     assert len(rows) == 1
     saved = {c.name: getattr(rows[0], c.name) for c in UsageEvent.__table__.columns}
-    assert saved["tokens"] == 42 and saved["ip_hash"] == "abcd"
+    assert saved["tokens"] == 42 and saved["client_ip"] == "abcd"
     assert not any(isinstance(v, str) and len(v) > 40 for v in saved.values())
 
 

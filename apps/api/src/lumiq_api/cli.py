@@ -23,7 +23,7 @@ def _require_db() -> None:
 
 def _echo_inquiry(row) -> None:
     typer.echo(f"#{row.id}  [{row.status}]  {row.created_at:%Y-%m-%d %H:%M}")
-    typer.echo(f"  {row.name} <{row.email}>")
+    typer.echo(f"  {row.name} <{row.email}>  来自 {row.client_ip or '未知地址'}")
     typer.echo("  " + row.body.replace("\n", "\n  "))
     typer.echo("")
 

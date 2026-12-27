@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from ..budget.limiter import check_and_consume
 from ..content import services
 from ..content.schema import ContentRecord, ItemType, Lang, Recommendation
-from ..http.client import client_ip, hash_ip
+from ..http.client import client_ip
 from ..settings import get_settings
 from .deps import get_store
 
@@ -37,8 +37,8 @@ async def _rate_limit(request: Request) -> Response | None:
     s = get_settings()
     if not s.database_url:
         return None
-    ip_hash = hash_ip(client_ip(request, s.trust_proxy), s.ip_hash_salt)
-    if not await check_and_consume("api", ip_hash or "anon", s.content_requests_per_ip_per_minute):
+    ip = client_ip(request, s.trust_proxy)
+    if not await check_and_consume("api", ip, s.content_requests_per_ip_per_minute):
         return JSONResponse(status_code=429, content={"detail": "请求过于频繁。"})
     return None
 

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from ..agent.graph import ESTIMATED_PROMPT_TOKENS, AgentResult, build_agent, run_agent
 from ..agent.llm import build_model, model_ready
 from ..budget import limiter
-from ..http.client import client_ip, hash_ip
+from ..http.client import client_ip
 from ..settings import get_settings
 
 router = APIRouter(prefix="/api/v1")
@@ -26,16 +26,14 @@ def _limited(message: str) -> JSONResponse:
     return JSONResponse(status_code=429, content={"detail": message, "code": "budget_exhausted"})
 
 
-async def _admit(request: Request, ip_hash: str | None) -> JSONResponse | None:
+async def _admit(request: Request, ip: str) -> JSONResponse | None:
     """三类硬限制都在调用模型之前判断。任何一项不满足都返回 429。"""
     s = get_settings()
-    if not model_ready() or not s.database_url or not s.ip_hash_salt:
+    if not model_ready() or not s.database_url:
         return JSONResponse(
             status_code=503, content={"detail": "问答暂未就绪。", "code": "not_ready"}
         )
-    if not await limiter.check_and_consume(
-        "agent_request", ip_hash or "anon", s.agent_requests_per_ip_per_day
-    ):
+    if not await limiter.check_and_consume("agent_request", ip, s.agent_requests_per_ip_per_day):
         return _limited("你今天的提问次数已用完，明天再来。")
     if not await limiter.reserve_tokens(
         ESTIMATED_PROMPT_TOKENS + s.agent_max_output_tokens, s.agent_daily_token_budget
@@ -51,8 +49,8 @@ def _sse(event: str, data: dict) -> str:
 @router.post("/agent/chat")
 async def chat(payload: ChatIn, request: Request):
     s = get_settings()
-    ip_hash = hash_ip(client_ip(request, s.trust_proxy), s.ip_hash_salt)
-    if denied := await _admit(request, ip_hash):
+    ip = client_ip(request, s.trust_proxy)
+    if denied := await _admit(request, ip):
         return denied
 
     model = build_model()
@@ -89,7 +87,7 @@ async def chat(payload: ChatIn, request: Request):
                 await limiter.add_tokens(used - reserved)
             await limiter.record_usage(
                 limiter.KIND_AGENT,
-                ip_hash,
+                ip,
                 tokens=used,
                 latency_ms=int((time.monotonic() - started) * 1000),
             )

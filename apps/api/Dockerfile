@@ -20,7 +20,8 @@ RUN pnpm --filter @lumiq/web build
 # ---------- 阶段 2：Python 运行时 ----------
 FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-WORKDIR /repo
+# 工作目录是 apps/api：uv.lock 里项目根记的是 "."，在别处 sync 会打出一个没有代码的空包
+WORKDIR /repo/apps/api
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
@@ -28,9 +29,11 @@ ENV UV_COMPILE_BYTECODE=1 \
     STATIC_DIR=/app/out
 COPY apps/api/pyproject.toml apps/api/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
-COPY apps/api ./apps/api
+COPY apps/api ./
 RUN uv sync --frozen --no-dev && rm -rf tests
 COPY --from=web /repo/apps/web/out /app/out
+# 回到仓库根，和 alembic.ini 的相对路径无关的命令都从这里跑；alembic 要在 apps/api 下执行
+WORKDIR /repo
 EXPOSE 8000
 # 不给 uvicorn 开 --proxy-headers：是否信任转发头由应用里的 TRUST_PROXY 决定
 CMD ["uvicorn", "lumiq_api.main:app", "--host", "0.0.0.0", "--port", "8000"]

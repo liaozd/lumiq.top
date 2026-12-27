@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 
-from ..http.client import client_ip, hash_ip
+from ..http.client import client_ip
 from ..inquiries import service
 from ..inquiries.service import InquiryError
 from ..settings import get_settings
@@ -31,7 +31,7 @@ async def create(payload: InquiryIn, request: Request) -> JSONResponse:
             payload.name,
             payload.email,
             payload.body,
-            hash_ip(client_ip(request, s.trust_proxy), s.ip_hash_salt),
+            client_ip(request, s.trust_proxy),
             s.inquiries_per_ip_per_hour,
         )
     except InquiryError as error:

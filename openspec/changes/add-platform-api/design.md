@@ -97,7 +97,7 @@ apps/api/
 | 全站每日 token 总量 | 1,000,000 | PostgreSQL |
 | 单次回答最大输出 | 1000 token | 传给模型的参数 |
 
-限流的客户端地址做脱敏：存 SHA-256 前 16 位加盐，不存原始 IP。触顶时的文案固定，不调用模型。
+客户端地址直接明文保存（2026-12-27 站长决定去掉原先的加盐哈希）。触顶时的文案固定，不调用模型。
 
 MCP 和内容接口只有频率限制，没有 token 预算，因为它们不调用模型。
 
@@ -114,7 +114,7 @@ MCP 和内容接口只有频率限制，没有 token 预算，因为它们不调
           worker 定时任务
 ```
 
-- 同一镜像，compose 起两个容器；要单容器就用 supervisord 拉起两个进程。
+- 同一镜像、单个容器：定时任务作为后台 task 嵌在 web 进程里（2026-12-27 站长决定，省一个进程的内存；procrastinate 官方支持 `install_signal_handlers=False` 的嵌入用法），不需要 supervisord。web 多副本时用 `EMBEDDED_WORKER=false` 拆回独立 worker。
 - 静态文件由 Starlette 的 `StaticFiles` 托管，`trailingSlash: true` 的目录结构正好匹配；不带斜杠的请求由它重定向，重定向是相对地址。
 - 第一阶段的 `apps/web/nginx.conf` 删除。外部 nginx 的 upstream 不变，但必须按 `infra/nginx/README.md` 关闭 `/mcp` 和 Agent 路径的缓冲。
 - 迁移在部署时由一条命令执行，不放在容器启动脚本里自动跑，避免多副本重复迁移。

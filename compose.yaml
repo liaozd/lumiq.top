@@ -1,14 +1,37 @@
-# 本地或单机部署：同一个镜像起 web 和 worker 两个容器。配置放在被 git 忽略的 .env 里。
+# 本地或单机部署：一个容器。web 进程里带着定时任务，不用单独起 worker。
+# 配置放在被 git 忽略的 .env 里。用 PostgreSQL 还是 SQLite 由 .env 里的 DATABASE_URL 决定，这里不写死。
+# 宿主机端口可用 LUMIQ_PORT 改，默认 8000。
+#
+# web 要跑多副本时再拆开：.env 里设 EMBEDDED_WORKER=false，然后
+#   docker compose --profile worker up -d      会多起一个独立的 worker 容器
 services:
+  migrate:
+    # 一次性：先跑业务表的迁移，再写队列的表（SQLite 下这一步会自己跳过）。web 等它跑完才起。
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    # alembic.ini 里的路径是相对工作目录的
+    working_dir: /repo/apps/api
+    command: ["sh", "-c", "alembic upgrade head && python -m lumiq_api.worker --apply-schema"]
+    env_file: ${LUMIQ_ENV_FILE:-.env}
+    volumes:
+      - lumiq-data:/data
+    restart: "no"
+
   web:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    env_file: .env
+    env_file: ${LUMIQ_ENV_FILE:-.env}
     restart: unless-stopped
     ports:
       # 只绑回环，前面的 nginx 再转进来
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${LUMIQ_PORT:-8000}:8000"
+    volumes:
+      - lumiq-data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -22,11 +45,21 @@ services:
       retries: 3
 
   worker:
+    # 默认不启动（见文件头的 profile 说明）。定时任务平时跑在 web 进程里。
+    profiles: ["worker"]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     command: ["python", "-m", "lumiq_api.worker"]
-    env_file: .env
+    env_file: ${LUMIQ_ENV_FILE:-.env}
     restart: unless-stopped
+    volumes:
+      - lumiq-data:/data
     depends_on:
-      - web
+      migrate:
+        condition: service_completed_successfully
+
+# SQLite 的库文件放这里。不用 bind mount：Docker Desktop for Mac 的文件共享层上文件锁不可靠。
+# 用 PostgreSQL 时这个卷是空的，不碍事。
+volumes:
+  lumiq-data:

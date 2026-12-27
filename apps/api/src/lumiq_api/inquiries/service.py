@@ -22,10 +22,10 @@ def is_honeypot_filled(website: str | None) -> bool:
     return bool((website or "").strip())
 
 
-async def submit(name: str, email: str, body: str, ip_hash: str | None, per_hour: int) -> None:
+async def submit(name: str, email: str, body: str, client_ip: str | None, per_hour: int) -> None:
     if not database_url():
         raise InquiryError("not_ready", "留言功能暂未就绪，请直接发邮件。", 503)
-    allowed = await check_and_consume("inquiry", ip_hash or "anon", per_hour)
+    allowed = await check_and_consume("inquiry", client_ip or "anon", per_hour)
     if not allowed:
         raise InquiryError("rate_limited", "提交太频繁，请稍后再试。", 429)
     async with session_scope() as session:
@@ -34,11 +34,11 @@ async def submit(name: str, email: str, body: str, ip_hash: str | None, per_hour
                 name=name.strip()[:200],
                 email=email.strip()[:320],
                 body=body.strip()[:MAX_BODY],
-                ip_hash=ip_hash,
+                client_ip=client_ip,
             )
         )
         await session.commit()
-    await record_usage(KIND_INQUIRY, ip_hash)
+    await record_usage(KIND_INQUIRY, client_ip)
 
 
 async def list_inquiries(status: str | None, limit: int) -> list[Inquiry]:
