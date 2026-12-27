@@ -6,7 +6,7 @@
 
 `www.lumiq.top` 的个人总入口：作品案例、文章、文库、关于、联系，是一个 Next.js 静态站；外加一个 Python 服务 `apps/api`，提供内容接口、MCP、站内问答 Agent 和联系留言。中文在根路径，英文在 `/en/`。访客多数从深链接直达案例页。
 
-一个 Docker 镜像、两个进程（web、worker），前面的 nginx 不在本仓库内。GitHub public 仓库。
+一个 Docker 镜像、一个容器（web 进程内嵌定时任务，需要时可拆出独立 worker），前面的 nginx 不在本仓库内。GitHub public 仓库。
 
 ## 命令
 
@@ -26,15 +26,17 @@ pnpm build        # 先校验内容并生成索引，再 next build
 uv sync
 uv run ruff check .
 uv run mypy src
-uv run pytest                          # 设置 TEST_DATABASE_URL 才跑数据库相关的测试
-uv run alembic upgrade head            # 业务表
-uv run python -m lumiq_api.worker --apply-schema   # 队列的表，只需一次
+uv run pytest                          # 数据库相关的测试默认跑在临时 SQLite 上
+uv run alembic upgrade head            # 业务表，需要先设 DATABASE_URL
+uv run python -m lumiq_api.worker --apply-schema   # 队列的表，只需一次；SQLite 下自动跳过
 uv run uvicorn lumiq_api.main:app --port 8000
 ```
 
 Python 依赖装得慢时，是 uv 不读 pip 的镜像配置：临时加 `UV_INDEX_URL` 指向镜像源，不要写进仓库。
 
 镜像在仓库根目录构建：`docker build -f apps/api/Dockerfile .`。
+
+本地整站跑通：`scripts/dev.sh`（构建镜像 → 迁移 → 起 web，用 SQLite，端口被占时自动往后找）。配置分两份，都不进仓库：根目录 `.env` 是真实数据库（compose 默认读，占位符在 `.env.example`），`.env.local` 是本地 SQLite（`dev.sh` 生成并使用）。设了 `TEST_DATABASE_URL` 时数据库测试改跑那个库，CI 两种都跑。裸机启动和更多说明见 `apps/api/README.md`。
 
 ## 目录
 
@@ -83,10 +85,12 @@ openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应
 ## 服务端约定
 
 - Agent 的每一道防线都是代码，不是提示词：只检索作品和文章（文库不进上下文）；回答里的站内链接必须来自检索结果，否则整段替换；没有写工具；三类硬限制（每地址每日次数、全站每日 token、单次输出上限）在调用模型之前判断。
-- 限流用的客户端地址先加盐哈希再存。用量表不记任何提问或回答的文本。
+- 访客的客户端地址明文保存（`client_ip` 列），站长明确不做脱敏；用量表仍不记任何提问或回答的文本。
 - 是否信任转发头由 `TRUST_PROXY` 决定，默认不信任。不要给 uvicorn 开 `--proxy-headers`。
 - 新增配置项：加到 `settings.py`，同时更新 `.env.example`（只放占位符），有测试对照两者。
 - 数据库结构用 Alembic 迁移管理，迁移独立执行，不放进容器启动脚本。
+- 定时任务默认嵌在 web 进程里（`EMBEDDED_WORKER`），所以 uvicorn 只能单进程，不要 `--workers`；web 要多副本时关掉它、另起 worker。
+- 生产只用 PostgreSQL + procrastinate。SQLite 只给本地和测试用，由 `DATABASE_URL` 的协议头选择。方言差异只收在 `db.py`、`budget/limiter.py` 的 `_upsert`、`models.py` 和迁移文件里：不要在业务代码里写 `if sqlite`，新的 SQL 要在两种库上都能跑。定时任务的本体在 `worker/jobs.py`，SQLite 下由进程内的循环调度器执行。
 - 功能默认关闭：`ENABLE_AGENT`、`ENABLE_MCP`；前端问答页还要构建期变量 `NEXT_PUBLIC_ENABLE_ASK=1`。
 - ruff 行宽 100；`api/` 下的 `Depends` 用法和 `agent/graph.py` 里的长中文文案已在 `pyproject.toml` 里豁免。
 
@@ -96,4 +100,4 @@ openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应
 
 ## 现状
 
-文库与站内搜索已实现，等站长提供首批条目。`apps/api` 的代码已落地：内容接口、MCP、Agent、联系留言、定时任务。还没有验证的：Docker 镜像的实际构建与运行、用真实模型跑 Agent、外部 nginx 联调、CI 在 GitHub 上跑通。详见 `openspec/changes/add-platform-api/tasks.md`。
+文库与站内搜索已实现，等站长提供首批条目。`apps/api` 的代码已落地：内容接口、MCP、Agent、联系留言、定时任务。本地不装 PostgreSQL 就能跑测试和整站（`scripts/dev.sh`）。还没有验证的：用真实模型跑 Agent、外部 nginx 联调、CI 在 GitHub 上跑通、PostgreSQL 下的 compose 部署。详见 `openspec/changes/add-platform-api/tasks.md`。

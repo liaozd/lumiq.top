@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # 只有确认服务在可信代理后面时才打开，否则按直连地址限流
     trust_proxy: bool = False
 
+    # 定时任务跑在 web 进程里，不用单独的 worker 进程。web 要多副本时关掉它，另起 worker
+    embedded_worker: bool = True
+
     # 功能开关。默认关闭，上线时分步打开
     enable_agent: bool = False
     enable_mcp: bool = False
@@ -48,14 +51,12 @@ class Settings(BaseSettings):
     usage_retention_days: int = 30
     # MCP 自带 DNS 重绑定防护，会校验 Host 头。这里列出允许的 host[:port]，逗号分隔
     mcp_allowed_hosts: str = "www.lumiq.top,api.lumiq.top,127.0.0.1:*,localhost:*,[::1]:*"
-    # 客户端地址脱敏用的盐。没有盐就不保存任何地址相关信息
-    ip_hash_salt: str | None = None
 
     def startup_problems(self) -> list[str]:
         """启动前检查：按已打开的功能列出缺少的变量名。"""
         missing: list[str] = []
         if self.enable_agent:
-            for name in ("database_url", "ip_hash_salt", "llm_api_key", "llm_model"):
+            for name in ("database_url", "llm_api_key", "llm_model"):
                 if not getattr(self, name):
                     missing.append(name.upper())
         if self.enable_mcp and not self.database_url:

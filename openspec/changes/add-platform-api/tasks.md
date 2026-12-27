@@ -5,7 +5,7 @@
 - [x] 1.1 建 `apps/api`：uv、pyproject、ruff、pytest、`src/lumiq_api` 包，`main.py` 里一个健康检查端点，验证 `uv run pytest` 与 `uv run ruff check .` 通过
 - [x] 1.2 实现 `settings.py`（pydantic-settings）与 `.env.example`，验证：缺少必需变量时启动失败并指出变量名，`.env` 被 `.gitignore` 忽略
 - [x] 1.3 用 StaticFiles 托管 `apps/web/out`，静态挂载放在所有 API 路由之后，验证：根路径、案例页、`/content/*.json` 从同一端口可访问，不带斜杠的地址相对重定向到带斜杠
-- [ ] 1.4 写 Dockerfile（node 构建 + Python 运行）和 compose（web、worker 两个服务），删除 `apps/web/nginx.conf`，验证：在有 docker 的机器上构建并启动后 `/healthz` 返回 200
+- [x] 1.4 写 Dockerfile（node 构建 + Python 运行）和 compose（web、worker 两个服务），删除 `apps/web/nginx.conf`，验证：在有 docker 的机器上构建并启动后 `/healthz` 返回 200
 
 ## 2. 数据库与迁移
 
@@ -68,7 +68,7 @@
 
 没有做或没有验证的：
 
-- 1.4：Dockerfile 和 compose 已写好，本机没有 docker，没有构建和运行过。
+- 1.4：已于 2026-12-27 验证，见 `local-sqlite-dev-loop`。镜像在本机构建成功，compose 起来后 `/healthz` 200、`/readyz` 200，web 与 worker 都在跑。过程中修掉 Dockerfile 的一个 bug：Python 阶段在 `/repo` 下 `uv sync`，打出来的项目包里没有代码，容器里 import 不到 `lumiq_api`；改成在 `/repo/apps/api` 下 sync。验证用的是 SQLite，PostgreSQL 下的 compose 没有跑过。之后（2026-12-27）站长决定定时任务嵌在 web 进程里、默认只起一个容器，见 `local-sqlite-dev-loop` 的实施记录；`platform-runtime` 的"两种进程"要求已改成"默认一个进程"。
 - 2.4、8.3：CI 的 Python 任务已写进工作流，没有推送到 GitHub，没有在 Actions 上跑过。
 - 7.5：没有真实模型的密钥，Agent 只用脚本化的模型测过链路和防线，没有用真实模型跑过固定问题。
 - 8.2：向量检索没有实现。当前检索是纯词法，功能完整；`EMBEDDING_*` 配置项已预留但不生效。

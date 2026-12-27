@@ -96,11 +96,24 @@ def tokenize_fixture() -> list[dict]:
 
 
 @pytest.fixture(scope="session")
-def db_url():
-    """需要数据库的测试在设置了 TEST_DATABASE_URL 时才跑。"""
-    import os
+def db_url(tmp_path_factory):
+    """需要数据库的测试用的连接串。
 
-    return os.environ.get("TEST_DATABASE_URL")
+    设了 TEST_DATABASE_URL 就用它（生产同款的 PostgreSQL）；没设时用临时 SQLite 文件，
+    这样本机不装 PostgreSQL 也能把数据库相关的测试跑完。
+    """
+    from lumiq_api.db import SQLITE_SCHEME
+
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        return url
+    path = tmp_path_factory.mktemp("db") / "test.db"
+    return f"{SQLITE_SCHEME}+aiosqlite:///{path}"
+
+
+def sqlite_url_to(path) -> str:
+    from lumiq_api.db import SQLITE_SCHEME
+
+    return f"{SQLITE_SCHEME}+aiosqlite:///{path}"
 
 
 @pytest.fixture
@@ -110,7 +123,7 @@ async def client(store, monkeypatch):
     from lumiq_api.main import create_app
     from lumiq_api.settings import get_settings
 
-    for name in ("DATABASE_URL", "ENABLE_AGENT", "ENABLE_MCP", "IP_HASH_SALT"):
+    for name in ("DATABASE_URL", "ENABLE_AGENT", "ENABLE_MCP"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     app = create_app()
@@ -121,12 +134,28 @@ async def client(store, monkeypatch):
 
 
 @pytest_asyncio.fixture
-async def db(monkeypatch):
-    url = os.environ["TEST_DATABASE_URL"]
+async def db(monkeypatch, db_url):
+    """一个干净的数据库：每个测试拿到空表，结束后清掉。
+
+    PostgreSQL 用独立的 lumiq_test schema 隔离；SQLite 没有 schema，就在同一个文件上先删表再建表。
+    """
+    from lumiq_api.db import build_engine, is_sqlite
+
+    url = db_url
     monkeypatch.setattr(limiter, "database_url", lambda: url)
     monkeypatch.setattr(inquiries, "database_url", lambda: url)
+    monkeypatch.setattr("lumiq_api.worker.app.database_url", lambda: url)
     monkeypatch.setattr("lumiq_api.db._engine", None)
     monkeypatch.setattr("lumiq_api.db.database_url", lambda: url)
+    if is_sqlite(url):
+        scoped = build_engine(url)
+        monkeypatch.setattr("lumiq_api.db._engine", scoped)
+        async with scoped.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+            await conn.run_sync(Base.metadata.create_all)
+        yield scoped
+        await scoped.dispose()
+        return
     admin = create_async_engine(url)
     async with admin.connect() as conn:
         await conn.execute(text("DROP SCHEMA IF EXISTS lumiq_test CASCADE"))

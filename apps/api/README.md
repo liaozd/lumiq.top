@@ -4,31 +4,56 @@
 
 ## 本地开发
 
+本地用 SQLite，不需要装 PostgreSQL。生产仍是 PostgreSQL，由 `DATABASE_URL` 的协议头决定走哪一种。
+
+整站跑在一个容器里（构建镜像、迁移、起 web，定时任务在 web 进程内，等就绪后打印健康检查）：
+
+```sh
+scripts/dev.sh                   # 在仓库根目录。用 SQLite，配置在它生成的 .env.local 里
+docker compose down              # 停止；加 -v 连 SQLite 文件一起删
+```
+
+配置分两份，都已被 git 忽略：根目录 `.env` 是真实数据库，compose 默认读它（部署见 [infra/nginx/README.md](../../infra/nginx/README.md)；占位符和全部配置项的说明在 `.env.example`）；`.env.local` 是本地 SQLite，只有 `scripts/dev.sh` 用。
+
+不开 Docker，只起服务：
+
 ```sh
 cd apps/api
-cp .env.example .env            # 填入真实值，.env 不进仓库
+export DATABASE_URL=sqlite+aiosqlite:///$(pwd)/.local/lumiq.db   # 目录不存在就先建
 uv sync
-uv run alembic upgrade head     # 业务表
-uv run python -m lumiq_api.worker --apply-schema   # 定时任务队列的表，只需一次
+uv run alembic upgrade head      # 业务表
+uv run python -m lumiq_api.worker --apply-schema   # SQLite 下会打印"跳过"，可以不跑
+pnpm --filter @lumiq/web build   # 在仓库根目录；服务从 apps/web/out 读页面和索引
 uv run uvicorn lumiq_api.main:app --reload --port 8000
 ```
+
+SQLite 下定时任务不走队列，由进程内的循环调度：启动先刷新一次，之后每 5 分钟刷新，本地日期变化时清理过期用量。
 
 检查：
 
 ```sh
 uv run ruff check .
 uv run mypy src
-uv run pytest                    # 设置了 TEST_DATABASE_URL 时会多跑数据库相关的测试
+uv run pytest                    # 数据库相关的测试跑在临时 SQLite 上
+TEST_DATABASE_URL=postgresql+psycopg://... uv run pytest   # 换成 PostgreSQL 再跑一遍，CI 两种都跑
 ```
 
-## 两个进程
+## 进程
 
-同一个镜像，两个进程：
+默认只有一个进程：
 
 | 进程 | 命令 | 作用 |
 |---|---|---|
-| web | `uvicorn lumiq_api.main:app` | 静态页面、`/api/v1`、`/mcp`、`/healthz`、`/readyz` |
-| worker | `python -m lumiq_api.worker` | 每 5 分钟刷新索引、每天清理过期用量 |
+| web | `uvicorn lumiq_api.main:app` | 静态页面、`/api/v1`、`/mcp`、`/healthz`、`/readyz`，外加定时任务（每 5 分钟刷新索引、每天清理过期用量） |
+
+定时任务默认嵌在 web 进程里（`EMBEDDED_WORKER=true`），省掉一个 Python 进程的内存。所以 uvicorn 只能单进程运行，不要加 `--workers`。
+
+需要拆开时（比如 web 跑多副本，否则定时任务会重复执行）：`.env` 里设 `EMBEDDED_WORKER=false`，再单独起 worker：
+
+```sh
+python -m lumiq_api.worker                       # 裸机
+docker compose --profile worker up -d            # compose，多起一个 worker 容器
+```
 
 ## 接口
 

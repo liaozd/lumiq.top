@@ -1,5 +1,6 @@
 """应用入口：路由、MCP、静态文件。静态挂载放在所有 API 路由之后。"""
 
+import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from .api import agent, content, health, inquiries
 from .content.store import ContentStore
 from .mcp.server import build_mcp
 from .settings import Settings, get_settings
+from .worker.app import EmbeddedWorker
 
 DEFAULT_STATIC_DIR = Path(__file__).resolve().parents[2] / "web" / "out"
 
@@ -68,7 +70,19 @@ def build_mcp_app(store: ContentStore, s: Settings):
     return mcp, app
 
 
+def _configure_logging() -> None:
+    """uvicorn 只配自己的 logger，定时任务（procrastinate）的 INFO 会被丢掉。
+
+    根 logger 还没有 handler 时补一个，这样"worker 已启动 / 已停止"在容器日志里看得到。
+    """
+    root = logging.getLogger()
+    if not root.handlers:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
+    root.setLevel(logging.INFO)
+
+
 def create_app() -> FastAPI:
+    _configure_logging()
     s = get_settings()
     s.assert_startup()
     static_dir = Path(s.static_dir) if s.static_dir else DEFAULT_STATIC_DIR
@@ -82,6 +96,10 @@ def create_app() -> FastAPI:
         await store.refresh(
             s.site_origin, str(static_dir) if static_dir.is_dir() else None, app.state.http
         )
+        # 定时任务在同一个进程里跑；没有数据库时它什么都不做
+        worker = EmbeddedWorker(store, app.state.http) if s.embedded_worker else None
+        if worker is not None:
+            worker.start()
         try:
             async with AsyncExitStack() as stack:
                 if mcp is not None:
@@ -89,6 +107,9 @@ def create_app() -> FastAPI:
                     await stack.enter_async_context(mcp.session_manager.run())
                 yield
         finally:
+            # 先停定时任务，再关它还在用的连接
+            if worker is not None:
+                await worker.stop()
             await app.state.http.aclose()
             await db.dispose()
 

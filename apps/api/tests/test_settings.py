@@ -12,7 +12,7 @@ def test_defaults_are_safe():
 
 def test_enabling_agent_requires_its_variables():
     s = Settings(_env_file=None, enable_agent=True)
-    assert set(s.startup_problems()) == {"DATABASE_URL", "IP_HASH_SALT", "LLM_API_KEY", "LLM_MODEL"}
+    assert set(s.startup_problems()) == {"DATABASE_URL", "LLM_API_KEY", "LLM_MODEL"}
 
 
 def test_missing_variable_is_named():
@@ -24,7 +24,8 @@ def test_missing_variable_is_named():
 def test_env_names_match_example():
     from pathlib import Path
 
-    example = Path(__file__).resolve().parents[1] / ".env.example"
+    # 示例文件在仓库根目录，和 compose 读的 .env 放在一起
+    example = Path(__file__).resolve().parents[3] / ".env.example"
     names = {
         line.split("=", 1)[0]
         for line in example.read_text().splitlines()
