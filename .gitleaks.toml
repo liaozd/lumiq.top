@@ -1,5 +1,26 @@
-# 密钥扫描：沿用默认规则。
+# 密钥扫描：沿用默认规则，外加一条本项目专用的。
 title = "lumiq.top"
 
 [extend]
 useDefault = true
+
+# 默认规则认不出本项目的写法：DATABASE_URL=postgresql+psycopg://user:<hex>@host/db
+# （2026-12-27 实测：gitleaks 8.30 对真实配置报 no leaks found）。占位符、回环地址上的
+# 测试库和 CI 的 service 容器不报警。
+# 验证：gitleaks detect --no-git --source .env --redact   应当报出一条
+[[rules]]
+id = "lumiq-database-url-with-password"
+description = "带密码的数据库连接串"
+regex = '''(?i)\b[a-z][a-z0-9+]*://[^\s:@"'/]+:[^\s@"'/]+@[^\s"']+'''
+secretGroup = 0
+
+  [rules.allowlist]
+  description = "占位符、回环地址、示例域名、锁文件里的地址"
+  regexes = [
+    '''(?i)replace-with|user:password|example\.com|nobody@|:password@|<[^>]+>''',
+    '''(?i)@127\.0\.0\.1[:/]''',
+    '''(?i)@localhost[:/]''',
+    '''(?i)@db-private-address[:/]''',
+    '''\{\{?\s*[a-z_]+\s*\}?\}''',
+  ]
+  paths = ['''(^|/)uv\.lock$''']
