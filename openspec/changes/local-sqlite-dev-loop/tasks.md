@@ -57,6 +57,7 @@
 - **配置文件拆成两份**（实施后、站长要求接入真实数据库时加的）：根目录 `.env` 是真实数据库，compose 通过 `LUMIQ_ENV_FILE`（默认 `.env`）读它；`.env.local` 是本地 SQLite，只有 `scripts/dev.sh` 用。占位符仍只有 `.env.example` 一份，没有再加根目录的。本地路径在拆分后重新用 `scripts/dev.sh` 跑通过。
 - **访客地址改为明文保存**（站长要求，不再加盐哈希）：`hash_ip` 删除，两张表的 `ip_hash` 列改为 `client_ip`（`VARCHAR(45)`），新增迁移 `a1c3e5f7b9d1`，`IP_HASH_SALT` 配置项删除，`site-agent` spec 与 design 里"脱敏"的要求同步改掉。新增测试断言入库的是明文地址。真实库已通过 SSH 隧道升到这个版本。
 - **定时任务改为嵌在 web 进程里**（站长要求，不想起两个容器）：新增 `EMBEDDED_WORKER`（默认开）。PostgreSQL 下嵌 procrastinate 的 worker（`install_signal_handlers=False`，文档给"作为 async task 跑在更大应用里"的用法），SQLite 下嵌循环调度器且启动时不再重复刷新。compose 的 `worker` 服务移到 `worker` profile 下，默认不启动；`scripts/dev.sh` 会清掉旧布局留下的 worker 容器。实跑验证：PG 下 `procrastinate_workers` 有心跳、周期任务入队并执行成功、SIGTERM 后记录消失；单容器下首页 / 案例页 / 内容接口 / 留言都正常，容器内存 132 MiB。另外补了根 logger 的配置，否则 uvicorn 下看不到定时任务的日志。
+- **部署拓扑最终定型**（站长决定，推翻上一条"嵌在 web 进程里"作为生产的做法）：web 在远程服务器（`WEB_WORKERS=2`，`EMBEDDED_WORKER=false`），worker 在本地服务器单独一个容器，两者只通过数据库协调；`infra/ansible/` 用一条命令发布两处：本机构建一次镜像、rsync 到远程、远程起 `migrate` + `web`、本机起 `worker`。远程地址和数据库凭据只在被忽略的 `infra/ansible/deploy.ini` 这一个文件里（清单加变量，站长要求归一；根目录 `ansible.cfg` 指向它）。web 和 worker 都从外网连数据库，两台机器不在同一个网段。嵌入模式保留给本地单容器（`dev.sh` 写入 `EMBEDDED_WORKER=true`）。刷新频率改为 worker 启动时一次、之后每 `CONTENT_REFRESH_SECONDS`（默认 6 小时），这个配置项之前没人读。实测发现 uvicorn 多进程主进程会反复重拉失败的工作进程，所以镜像启动 uvicorn 之前先跑 `lumiq-api check-config`（它现在也检查配置矛盾）。远程是 Python 3.6，ansible-core 要用 2.17 以下的版本。
 
 没有做或没有验证的：
 

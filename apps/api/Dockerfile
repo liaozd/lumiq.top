@@ -35,5 +35,9 @@ COPY --from=web /repo/apps/web/out /app/out
 # 回到仓库根，和 alembic.ini 的相对路径无关的命令都从这里跑；alembic 要在 apps/api 下执行
 WORKDIR /repo
 EXPOSE 8000
-# 不给 uvicorn 开 --proxy-headers：是否信任转发头由应用里的 TRUST_PROXY 决定
-CMD ["uvicorn", "lumiq_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 标签用来识别和清理本项目的旧镜像
+LABEL org.opencontainers.image.title=lumiq
+# 不给 uvicorn 开 --proxy-headers：是否信任转发头由应用里的 TRUST_PROXY 决定。
+# WEB_WORKERS 是 uvicorn 的进程数。先用 check-config 预检：配置有问题就直接退出，
+# 不让 uvicorn 的主进程反复重拉失败的工作进程。exec 让停止信号直达 uvicorn
+CMD ["sh", "-c", "lumiq-api check-config && exec uvicorn lumiq_api.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_WORKERS:-1}"]

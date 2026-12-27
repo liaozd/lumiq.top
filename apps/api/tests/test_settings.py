@@ -37,3 +37,19 @@ def test_env_names_match_example():
 
 def test_trust_proxy_reads_env():
     assert Settings(_env_file=None, TRUST_PROXY="true").trust_proxy is True
+
+
+def test_separated_worker_is_the_default():
+    """生产是 web 和定时任务分开部署：嵌入模式默认关，刷新间隔默认 6 小时。"""
+    s = Settings(_env_file=None)
+    assert s.embedded_worker is False and s.web_workers == 1
+    assert s.content_refresh_seconds == 6 * 3600
+    assert s.conflicts() == []
+
+
+def test_embedded_worker_cannot_run_in_multiple_web_processes():
+    s = Settings(_env_file=None, EMBEDDED_WORKER="true", WEB_WORKERS="2")
+    with pytest.raises(SettingsError, match="WEB_WORKERS"):
+        s.assert_startup()
+    ok = Settings(_env_file=None, EMBEDDED_WORKER="true", WEB_WORKERS="1")
+    assert ok.conflicts() == []

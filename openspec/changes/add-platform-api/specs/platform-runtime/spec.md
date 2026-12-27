@@ -2,24 +2,32 @@
 
 ## Purpose
 
-规定 `apps/api` 怎么跑起来：一个镜像里的两种进程、外部数据库的接入方式、定时任务、配置与密钥、限流与健康检查，以及它接管静态文件托管后的镜像组成。
+规定 `apps/api` 怎么跑起来：一个镜像里的 web 与定时任务进程、外部数据库的接入方式、定时任务、配置与密钥、限流与健康检查，以及它接管静态文件托管后的镜像组成。
 
 ## ADDED Requirements
 
-### Requirement: 一个镜像，默认一个进程
-项目 MUST 用同一个镜像提供 web 进程。web 进程 MUST 在单个端口上同时提供静态页面、内容接口、MCP、Agent 和健康检查，并 MUST 在进程内执行定时任务（站长决定不单独起 worker 进程，省内存）。项目 MUST 仍能以独立进程运行定时任务，供 web 多副本时使用；此时 web 进程 MUST 关闭进程内的定时任务，避免重复执行。运行时镜像 MUST NOT 包含 Node、构建工具链和前端源码。
+### Requirement: 一个镜像，web 与定时任务分开部署
+项目 MUST 用同一个镜像提供 web 进程和 worker 进程，默认分开部署：web 跑在前面的服务器上，MUST 在单个端口上同时提供静态页面、内容接口、MCP、Agent 和健康检查，并 MUST 支持多个 uvicorn 工作进程（`WEB_WORKERS`）；worker MUST 执行定时任务，MUST 可以与 web 部署在不同的主机上并通过同一个数据库协调。项目 MUST 仍能把定时任务嵌在 web 进程内运行（`EMBEDDED_WORKER`），供单容器场景使用；此时 web MUST 以单进程运行，配置互相矛盾时 MUST 拒绝启动并说明原因。部署 MUST 能用一条命令完成两处的发布，远程地址与数据库凭据 MUST NOT 进入仓库。运行时镜像 MUST NOT 包含 Node、构建工具链和前端源码。
 
 #### Scenario: 启动 web 进程
 - **WHEN** 运行 web 进程并访问根路径、一个案例页和一个内容接口
 - **THEN** 三者都从同一个端口返回正确结果
 
-#### Scenario: 定时任务随 web 进程运行
-- **WHEN** 启动 web 进程并配置了数据库
+#### Scenario: 定时任务嵌在 web 进程里（单容器）
+- **WHEN** 以 `EMBEDDED_WORKER=true`、`WEB_WORKERS=1` 启动 web 进程并配置了数据库
 - **THEN** 定时任务在同一个进程里被调度，不需要另起进程；进程日志里能看到定时任务已启动
 
-#### Scenario: 拆成独立的定时任务进程
-- **WHEN** 设置 `EMBEDDED_WORKER=false` 启动 web 进程，并另起 worker 进程
-- **THEN** web 进程不执行定时任务，由 worker 进程执行
+#### Scenario: 分开部署（默认）
+- **WHEN** 以 `EMBEDDED_WORKER=false`、`WEB_WORKERS=2` 启动 web 进程，并在另一台主机上另起 worker 进程
+- **THEN** web 以两个工作进程提供页面和接口、不执行定时任务；定时任务只由 worker 进程执行
+
+#### Scenario: 配置互相矛盾时拒绝启动
+- **WHEN** 以 `EMBEDDED_WORKER=true`、`WEB_WORKERS=2` 启动 web 进程
+- **THEN** 进程启动失败并退出，错误信息指出 `WEB_WORKERS` 必须是 1
+
+#### Scenario: 一条命令发布两处
+- **WHEN** 在运行 worker 的主机上执行部署命令
+- **THEN** 镜像只构建一次，远程的 web 与本机的 worker 都更新到同一版本，远程地址和数据库凭据不出现在仓库里
 
 #### Scenario: 目录形式的地址仍然有效
 - **WHEN** 访客请求不带尾部斜杠的页面地址
@@ -44,7 +52,7 @@
 - **THEN** 派生数据从已发布索引完整重建
 
 ### Requirement: 定时任务
-worker MUST 周期执行：刷新已发布索引、重置每日计数、清理过期的用量记录。任务 MUST 用 PostgreSQL 承载的队列调度，不引入额外的消息中间件。
+worker MUST 周期执行：刷新已发布索引、重置每日计数、清理过期的用量记录。刷新 MUST 在 worker 启动时执行一次，之后按 `CONTENT_REFRESH_SECONDS` 周期执行（默认 6 小时：索引固化在镜像里，不换镜像不会变）。任务 MUST 用 PostgreSQL 承载的队列调度，不引入额外的消息中间件。
 
 #### Scenario: 每日计数重置
 - **WHEN** 新的一天开始且重置任务执行后

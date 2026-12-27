@@ -6,7 +6,7 @@
 
 `www.lumiq.top` 的个人总入口：作品案例、文章、文库、关于、联系，是一个 Next.js 静态站；外加一个 Python 服务 `apps/api`，提供内容接口、MCP、站内问答 Agent 和联系留言。中文在根路径，英文在 `/en/`。访客多数从深链接直达案例页。
 
-一个 Docker 镜像、一个容器（web 进程内嵌定时任务，需要时可拆出独立 worker），前面的 nginx 不在本仓库内。GitHub public 仓库。
+一个 Docker 镜像、两处部署：web（远程服务器，uvicorn 可多进程）和 worker（本地服务器，只跑定时任务），用 Ansible 一起部署；前面的 nginx 不在本仓库内。GitHub public 仓库。
 
 ## 命令
 
@@ -36,6 +36,8 @@ Python 依赖装得慢时，是 uv 不读 pip 的镜像配置：临时加 `UV_IN
 
 镜像在仓库根目录构建：`docker build -f apps/api/Dockerfile .`。
 
+部署：在跑 worker 的那台机器的仓库根目录执行 `ansible-playbook infra/ansible/deploy.yml`（根目录 `ansible.cfg` 指向 `infra/ansible/deploy.ini`），见 `infra/ansible/README.md`。远程地址和密码只在 `deploy.ini` 这一个被忽略的文件里。
+
 本地整站跑通：`scripts/dev.sh`（构建镜像 → 迁移 → 起 web，用 SQLite，端口被占时自动往后找）。配置分两份，都不进仓库：根目录 `.env` 是真实数据库（compose 默认读，占位符在 `.env.example`），`.env.local` 是本地 SQLite（`dev.sh` 生成并使用）。设了 `TEST_DATABASE_URL` 时数据库测试改跑那个库，CI 两种都跑。裸机启动和更多说明见 `apps/api/README.md`。
 
 ## 目录
@@ -50,6 +52,7 @@ packages/shared/    frontmatter 的 Zod schema 和公开索引记录的类型
 apps/web/           Next.js 静态站. src/lib/content.ts 是内容层, src/lib/search.ts 是搜索索引
 apps/api/           Python 服务. content/services.py 是唯一的内容实现, api/ mcp/ agent/ 都只调它
 infra/nginx/        给外部 nginx 的配置建议, 不进部署链路
+infra/ansible/      部署剧本. 真实清单和数据库配置都在 deploy.ini, 已被忽略, 只提交 deploy.example.ini
 openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应的 change
 ```
 
@@ -89,7 +92,7 @@ openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应
 - 是否信任转发头由 `TRUST_PROXY` 决定，默认不信任。不要给 uvicorn 开 `--proxy-headers`。
 - 新增配置项：加到 `settings.py`，同时更新 `.env.example`（只放占位符），有测试对照两者。
 - 数据库结构用 Alembic 迁移管理，迁移独立执行，不放进容器启动脚本。
-- 定时任务默认嵌在 web 进程里（`EMBEDDED_WORKER`），所以 uvicorn 只能单进程，不要 `--workers`；web 要多副本时关掉它、另起 worker。
+- 生产是 web 和定时任务分开部署：`EMBEDDED_WORKER=false`，web 用 `WEB_WORKERS` 开多进程，worker 单独一个容器、可以在另一台机器上。定时任务嵌在 web 进程里只用于本地单容器，这时 `WEB_WORKERS` 必须是 1；镜像启动 uvicorn 之前先跑 `lumiq-api check-config`，矛盾配置直接退出。
 - 生产只用 PostgreSQL + procrastinate。SQLite 只给本地和测试用，由 `DATABASE_URL` 的协议头选择。方言差异只收在 `db.py`、`budget/limiter.py` 的 `_upsert`、`models.py` 和迁移文件里：不要在业务代码里写 `if sqlite`，新的 SQL 要在两种库上都能跑。定时任务的本体在 `worker/jobs.py`，SQLite 下由进程内的循环调度器执行。
 - 功能默认关闭：`ENABLE_AGENT`、`ENABLE_MCP`；前端问答页还要构建期变量 `NEXT_PUBLIC_ENABLE_ASK=1`。
 - ruff 行宽 100；`api/` 下的 `Depends` 用法和 `agent/graph.py` 里的长中文文案已在 `pyproject.toml` 里豁免。

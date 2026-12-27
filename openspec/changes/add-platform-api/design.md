@@ -114,7 +114,7 @@ MCP 和内容接口只有频率限制，没有 token 预算，因为它们不调
           worker 定时任务
 ```
 
-- 同一镜像、单个容器：定时任务作为后台 task 嵌在 web 进程里（2026-12-27 站长决定，省一个进程的内存；procrastinate 官方支持 `install_signal_handlers=False` 的嵌入用法），不需要 supervisord。web 多副本时用 `EMBEDDED_WORKER=false` 拆回独立 worker。
+- 同一镜像、两处部署（2026-12-27 站长最终决定）：web 在远程服务器（uvicorn `--workers 2`，`EMBEDDED_WORKER=false`），worker 在本地服务器上单独一个容器，两者只通过数据库协调。镜像在本地构建一次再传到远程，远程不跑前端构建；用 Ansible 一条命令发布两处，见 `infra/ansible/`。定时任务嵌在 web 进程里的模式（procrastinate `install_signal_handlers=False`）保留给本地单容器，这时 `WEB_WORKERS` 必须是 1。镜像启动 uvicorn 之前先跑 `lumiq-api check-config`：实测 uvicorn 的多进程主进程会反复重拉失败的工作进程，配置错误时容器看着活着其实不服务。
 - 静态文件由 Starlette 的 `StaticFiles` 托管，`trailingSlash: true` 的目录结构正好匹配；不带斜杠的请求由它重定向，重定向是相对地址。
 - 第一阶段的 `apps/web/nginx.conf` 删除。外部 nginx 的 upstream 不变，但必须按 `infra/nginx/README.md` 关闭 `/mcp` 和 Agent 路径的缓冲。
 - 迁移在部署时由一条命令执行，不放在容器启动脚本里自动跑，避免多副本重复迁移。
@@ -132,7 +132,7 @@ MCP 和内容接口只有频率限制，没有 token 预算，因为它们不调
 
 ### 10. 定时任务
 
-用 PostgreSQL 承载的异步队列（procrastinate 或 PgQueuer，搭骨架时二选一），不引入 Redis。三个任务：刷新索引（每 5 分钟）、重置每日计数（每日零点）、清理 30 天前的用量记录（每日）。队列自带锁，保证同一任务不并发。
+用 PostgreSQL 承载的异步队列（procrastinate 或 PgQueuer，搭骨架时二选一），不引入 Redis。三个任务：刷新索引（worker 启动时一次，之后每 `CONTENT_REFRESH_SECONDS`，默认 6 小时）、重置每日计数（每日零点）、清理 30 天前的用量记录（每日）。队列自带锁，保证同一任务不并发。
 
 ## Risks / Trade-offs
 

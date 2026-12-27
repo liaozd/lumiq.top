@@ -1,0 +1,195 @@
+# 在跑 worker 的那台机器上执行（它同时是 ansible 的控制机）：
+#   ansible-playbook infra/ansible/deploy.yml
+#
+# 顺序：本机构建镜像 → 传到远程 → 远程起 migrate + web → 本机起 worker。
+# 远程先起，是因为迁移和队列的表都在远程写，worker 要等表存在之后才连得上。
+# 只用 ansible 内置模块。清单和全部配置在 deploy.ini（见 deploy.example.ini），根目录的 ansible.cfg
+# 已经指向它。准备步骤见 README.md。
+
+- name: 构建镜像
+  hosts: worker
+  gather_facts: false
+  vars:
+    repo_dir: "{{ playbook_dir | dirname | dirname }}"
+    # 默认用当前提交的短哈希做标签；LUMIQ_TAG 可以覆盖
+    image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
+    image: "lumiq:{{ image_tag }}"
+    archive: "/tmp/lumiq-{{ image_tag }}.tgz"
+    # 在 arm64 机器上给 x86_64 的远程构建时设成 linux/amd64，见 deploy.ini
+    platform_args: "{{ '--platform ' ~ lumiq_platform if lumiq_platform | default('') else '' }}"
+  tasks:
+    - name: 镜像已存在就跳过（重复执行时不用重新构建）
+      ansible.builtin.command: docker image inspect {{ image }}
+      register: built
+      failed_when: false
+      changed_when: false
+
+    - name: docker build
+      ansible.builtin.command: >-
+        docker build -f apps/api/Dockerfile {{ platform_args }} -t {{ image }} .
+      args:
+        chdir: "{{ repo_dir }}"
+      when: built.rc != 0
+
+    # 本机有镜像不代表远程有（中途失败过、远程清理过）：压缩包和镜像任一缺失就重新导出
+    - name: 传输用的压缩包在不在
+      ansible.builtin.stat:
+        path: "{{ archive }}"
+      register: archive_stat
+
+    - name: docker save
+      ansible.builtin.shell: docker save {{ image }} | gzip > {{ archive }}
+      when: built.rc != 0 or not archive_stat.stat.exists
+
+- name: 把镜像传到远程
+  hosts: web
+  gather_facts: false
+  vars:
+    repo_dir: "{{ playbook_dir | dirname | dirname }}"
+    image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
+    image: "lumiq:{{ image_tag }}"
+    archive: "/tmp/lumiq-{{ image_tag }}.tgz"
+  tasks:
+    - name: 远程有没有这个镜像
+      ansible.builtin.command: docker image inspect {{ image }}
+      register: present
+      failed_when: false
+      changed_when: false
+
+    # synchronize 模块在 ansible.posix 集合里，不想多装依赖：直接在控制机上调 rsync。
+    # 控制机就是跑 worker 的那台。--partial 让中断后的重传只补差额
+    - name: rsync 到远程
+      ansible.builtin.command: >-
+        rsync -a --partial --inplace
+        -e "ssh -p {{ ansible_port | default(22) }} -o BatchMode=yes -o StrictHostKeyChecking=accept-new
+        {{ '-i ' ~ ansible_ssh_private_key_file if ansible_ssh_private_key_file | default('') else '' }}"
+        {{ archive }} {{ ansible_user }}@{{ ansible_host }}:{{ archive }}
+      delegate_to: localhost
+      when: present.rc != 0
+
+    - name: docker load
+      ansible.builtin.command: docker load -i {{ archive }}
+      register: loaded
+      changed_when: "'Loaded image' in loaded.stdout"
+      when: present.rc != 0
+
+    - name: 删掉传输用的压缩包
+      ansible.builtin.file:
+        path: "{{ archive }}"
+        state: absent
+
+- name: 远程：migrate + web
+  hosts: web
+  gather_facts: false
+  vars:
+    repo_dir: "{{ playbook_dir | dirname | dirname }}"
+    image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
+    image: "lumiq:{{ image_tag }}"
+  environment:
+    LUMIQ_TAG: "{{ image_tag }}"
+  tasks:
+    - name: 部署目录
+      ansible.builtin.file:
+        path: "{{ lumiq_web_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: compose.yaml
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/compose.yaml"
+        dest: "{{ lumiq_web_dir }}/compose.yaml"
+        mode: "0644"
+
+    - name: .env（含数据库密码，只有 root 可读）
+      ansible.builtin.template:
+        src: env.web.j2
+        dest: "{{ lumiq_web_dir }}/.env"
+        mode: "0600"
+
+    - name: 起来（migrate 跑完 web 才起）
+      ansible.builtin.command: docker compose up -d --remove-orphans
+      args:
+        chdir: "{{ lumiq_web_dir }}"
+      register: up
+      changed_when: "'Started' in up.stderr or 'Created' in up.stderr or 'Running' in up.stderr"
+
+    - name: 等 /healthz
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ lumiq_port }}/healthz"
+        status_code: 200
+      register: health
+      until: health.status == 200
+      retries: 30
+      delay: 2
+
+    - name: 迁移的日志（有错这里会看到）
+      ansible.builtin.command: docker compose logs --no-log-prefix migrate
+      args:
+        chdir: "{{ lumiq_web_dir }}"
+      register: migrate_log
+      changed_when: false
+
+    - name: 清掉不在用的旧镜像
+      ansible.builtin.shell: >-
+        docker images lumiq --format '{{ '{{.Repository}}:{{.Tag}}' }}'
+        | grep -v '^{{ image }}$' | xargs -r docker rmi || true
+      changed_when: false
+
+- name: 本机：worker
+  hosts: worker
+  gather_facts: false
+  # 部署目录在 /opt 下时普通用户写不了：在 deploy.ini 里把 lumiq_worker_become 设为 True
+  # INI 里的值是字符串，要转成布尔
+  become: "{{ lumiq_worker_become | default(false) | bool }}"
+  vars:
+    repo_dir: "{{ playbook_dir | dirname | dirname }}"
+    image_tag: "{{ lookup('ansible.builtin.env', 'LUMIQ_TAG') or lookup('ansible.builtin.pipe', 'git -C ' ~ repo_dir ~ ' rev-parse --short HEAD') }}"
+    image: "lumiq:{{ image_tag }}"
+    archive: "/tmp/lumiq-{{ image_tag }}.tgz"
+  environment:
+    LUMIQ_TAG: "{{ image_tag }}"
+  tasks:
+    - name: 部署目录
+      ansible.builtin.file:
+        path: "{{ lumiq_worker_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: compose.yaml
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/compose.yaml"
+        dest: "{{ lumiq_worker_dir }}/compose.yaml"
+        mode: "0644"
+
+    - name: .env（含数据库密码，只有当前用户可读）
+      ansible.builtin.template:
+        src: env.worker.j2
+        dest: "{{ lumiq_worker_dir }}/.env"
+        mode: "0600"
+
+    - name: 起 worker（只这一个服务，不跑迁移）
+      ansible.builtin.command: docker compose --profile worker up -d --no-build worker
+      args:
+        chdir: "{{ lumiq_worker_dir }}"
+      register: up
+      changed_when: "'Started' in up.stderr or 'Created' in up.stderr or 'Running' in up.stderr"
+
+    - name: worker 起来了（restart 策略下 "Up" 就算，刚启动时会先重试几次连数据库）
+      ansible.builtin.command: docker compose ps --status running --services worker
+      args:
+        chdir: "{{ lumiq_worker_dir }}"
+      register: ps
+      until: ps.stdout == "worker"
+      retries: 15
+      delay: 2
+
+    - name: 删掉传输用的压缩包
+      ansible.builtin.file:
+        path: "{{ archive }}"
+        state: absent
+
+    - name: 清掉不在用的旧镜像
+      ansible.builtin.shell: >-
+        docker images lumiq --format '{{ '{{.Repository}}:{{.Tag}}' }}'
+        | grep -v '^{{ image }}$' | xargs -r docker rmi || true
+      changed_when: false

@@ -1,8 +1,8 @@
 # 外部 nginx 配置建议
 
-镜像在仓库内（`apps/api/Dockerfile`），对外只暴露一个端口：一个 Python 进程同时托管静态页面、内容接口、MCP、Agent，定时任务也跑在它里面。容器前面那一层反向代理不在本仓库的部署链路里，这里只给出必须配置的三项。
+镜像在仓库内（`apps/api/Dockerfile`），对外只暴露一个端口：一个镜像同时托管静态页面、内容接口、MCP、Agent；定时任务在另一台机器上的 worker 进程里跑，不在 nginx 后面。容器前面那一层反向代理不在本仓库的部署链路里，这里只给出必须配置的三项。
 
-在仓库根目录构建并运行：
+手动在仓库根目录构建并运行（日常部署用 Ansible，见 [infra/ansible/README.md](../ansible/README.md)）：
 
 ```sh
 cp .env.example .env   # 填入真实值，.env 不进仓库
@@ -75,4 +75,4 @@ location = /mcp { proxy_pass http://127.0.0.1:8000; }
 
 - 页面地址一律以 `/` 结尾。不带斜杠的请求由应用做一次重定向到带斜杠的地址，重定向是相对地址。
 - 不要在 uvicorn 上开 `--proxy-headers`。是否信任 `X-Forwarded-For` 由应用里的 `TRUST_PROXY` 决定，没打开时限流按直连地址计数。
-- HTTPS 在这一层终止，容器内只有 80 端口。
+- HTTPS 在这一层终止。容器内是 8000 端口，只绑在 `127.0.0.1` 上，只有 nginx 能连。
