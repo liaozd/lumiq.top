@@ -13,7 +13,7 @@ scripts/dev.sh                   # 在仓库根目录。用 SQLite，配置在�
 docker compose down              # 停止；加 -v 连 SQLite 文件一起删
 ```
 
-配置分两份，都已被 git 忽略：根目录 `.env` 是真实数据库，compose 默认读它（部署见 [infra/nginx/README.md](../../infra/nginx/README.md)；占位符和全部配置项的说明在 `.env.example`）；`.env.local` 是本地 SQLite，只有 `scripts/dev.sh` 用。
+配置分两份，都已被 git 忽略：根目录 `.env` 是真实数据库，compose 默认读它（部署见 [infra/ansible/README.md](../../infra/ansible/README.md)；占位符和全部配置项的说明在 `.env.example`）；`.env.local` 是本地 SQLite，只有 `scripts/dev.sh` 用。
 
 不开 Docker，只起服务：
 
@@ -27,7 +27,7 @@ pnpm --filter @lumiq/web build   # 在仓库根目录；服务从 apps/web/out �
 uv run uvicorn lumiq_api.main:app --reload --port 8000
 ```
 
-SQLite 下定时任务不走队列，由进程内的循环调度：启动先刷新一次，之后每 5 分钟刷新，本地日期变化时清理过期用量。
+SQLite 下定时任务不走队列，由进程内的循环调度：启动先刷新一次，之后每 `CONTENT_REFRESH_SECONDS`（默认 6 小时）刷新，本地日期变化时清理过期用量。
 
 检查：
 
@@ -40,20 +40,16 @@ TEST_DATABASE_URL=postgresql+psycopg://... uv run pytest   # 换成 PostgreSQL �
 
 ## 进程
 
-默认只有一个进程：
+生产是分开部署的两个进程，同一个镜像：
 
 | 进程 | 命令 | 作用 |
 |---|---|---|
-| web | `uvicorn lumiq_api.main:app` | 静态页面、`/api/v1`、`/mcp`、`/healthz`、`/readyz`，外加定时任务（每 5 分钟刷新索引、每天清理过期用量） |
+| web | `uvicorn lumiq_api.main:app --workers N` | 静态页面、`/api/v1`、`/mcp`、`/healthz`、`/readyz`；N 由 `WEB_WORKERS` 定，每个进程约 130 MB |
+| worker | `python -m lumiq_api.worker` | 刷新索引（启动时一次，之后每 6 小时）、每天清理过期用量 |
 
-定时任务默认嵌在 web 进程里（`EMBEDDED_WORKER=true`），省掉一个 Python 进程的内存。所以 uvicorn 只能单进程运行，不要加 `--workers`。
+镜像启动 uvicorn 之前先跑 `lumiq-api check-config`：配置矛盾就直接退出，不让 uvicorn 的主进程反复重拉失败的工作进程。
 
-需要拆开时（比如 web 跑多副本，否则定时任务会重复执行）：`.env` 里设 `EMBEDDED_WORKER=false`，再单独起 worker：
-
-```sh
-python -m lumiq_api.worker                       # 裸机
-docker compose --profile worker up -d            # compose，多起一个 worker 容器
-```
+定时任务也可以嵌在 web 进程里（`EMBEDDED_WORKER=true`），本地单容器就是这么跑的；这时 `WEB_WORKERS` 必须是 1，否则每个进程里都会跑一份定时任务。部署用 Ansible，见 [infra/ansible/README.md](../../infra/ansible/README.md)；手动用 compose 拆开时：`docker compose --profile worker up -d worker`。
 
 ## 接口
 
@@ -88,4 +84,4 @@ uv run lumiq-api                # 等价于 python -m lumiq_api.cli
 - Agent 只检索作品和文章，文库不进上下文；回答里的站内链接必须来自检索结果，否则整段替换。
 - 三类硬限制都在调用模型之前判断：每地址每日次数、全站每日 token、单次输出上限。
 
-部署与外部 nginx 见 [infra/nginx/README.md](../../infra/nginx/README.md)。
+部署见 [infra/ansible/README.md](../../infra/ansible/README.md)，外部 nginx 见 [infra/nginx/README.md](../../infra/nginx/README.md)。

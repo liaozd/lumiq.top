@@ -86,14 +86,22 @@ def usage(
 
 @app.command()
 def check_config() -> None:
-    """启动前检查：列出当前配置下缺少的环境变量。"""
+    """启动前检查：缺少的环境变量和互相矛盾的配置。
+
+    镜像启动 uvicorn 之前先跑它，配置有问题就直接退出：不然 uvicorn 的多进程主进程
+    会不停地重拉失败的工作进程，容器看着活着其实不服务。
+    """
     from .settings import get_settings
 
-    missing = get_settings().startup_problems()
+    s = get_settings()
+    missing, conflicts = s.startup_problems(), s.conflicts()
     if missing:
         typer.echo("缺少必需的环境变量：")
         for name in sorted(set(missing)):
             typer.echo(f"  {name}")
+    for problem in conflicts:
+        typer.echo(f"配置矛盾：{problem}")
+    if missing or conflicts:
         raise typer.Exit(code=1)
     typer.echo("配置完整。")
 

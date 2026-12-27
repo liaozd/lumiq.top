@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from lumiq_api.content.store import ContentStore
+from lumiq_api.settings import get_settings
 from lumiq_api.worker.app import LoopJob, LoopScheduler
 
 
@@ -174,3 +175,23 @@ async def test_embedded_worker_lifecycle(monkeypatch, db):
     idle = EmbeddedWorker(ContentStore(), NoHttp())  # type: ignore[arg-type]
     assert idle.start() is False and idle._task is None
     await idle.stop()
+
+
+def test_refresh_cron_snaps_to_whole_hours():
+    from lumiq_api.worker.jobs import refresh_cron
+
+    assert refresh_cron(6 * 3600) == "0 */6 * * *"
+    assert refresh_cron(3600) == "0 */1 * * *"
+    assert refresh_cron(12 * 3600) == "0 */12 * * *"
+    assert refresh_cron(5 * 3600) == "0 */4 * * *"  # 离 4 和 6 一样近，取小的
+    assert refresh_cron(300) == "0 */1 * * *"  # 不到一小时按一小时
+
+
+def test_refresh_seconds_comes_from_settings():
+    from lumiq_api.worker import jobs
+
+    get_settings.cache_clear()
+    try:
+        assert jobs.refresh_seconds() == 6 * 3600
+    finally:
+        get_settings.cache_clear()

@@ -13,6 +13,10 @@ coverage/
 !.env.example
 *.pem
 
+# ansible 的真实清单（远程地址）和部署配置（数据库地址、密码），只提交 example
+infra/ansible/inventory.ini
+infra/ansible/vars/deploy.yml
+
 # tooling
 *.tsbuildinfo
 .vitest/
@@ -28,3 +32,4 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.zcode/

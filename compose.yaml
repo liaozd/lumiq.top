@@ -1,12 +1,14 @@
-# 本地或单机部署：一个容器。web 进程里带着定时任务，不用单独起 worker。
+# 同一份 compose 服务三种部署：
+#   本地单容器   scripts/dev.sh（.env.local 里 EMBEDDED_WORKER=true，定时任务在 web 进程里）
+#   远程 web     docker compose up -d          （migrate 一次性 + web，EMBEDDED_WORKER=false）
+#   本地 worker  docker compose --profile worker up -d worker（只有 worker，不跑迁移）
 # 配置放在被 git 忽略的 .env 里。用 PostgreSQL 还是 SQLite 由 .env 里的 DATABASE_URL 决定，这里不写死。
+# 镜像名 lumiq:<LUMIQ_TAG>，默认 latest：镜像已经存在（比如 Ansible 传过来的）就不构建。
 # 宿主机端口可用 LUMIQ_PORT 改，默认 8000。
-#
-# web 要跑多副本时再拆开：.env 里设 EMBEDDED_WORKER=false，然后
-#   docker compose --profile worker up -d      会多起一个独立的 worker 容器
 services:
   migrate:
     # 一次性：先跑业务表的迁移，再写队列的表（SQLite 下这一步会自己跳过）。web 等它跑完才起。
+    image: lumiq:${LUMIQ_TAG:-latest}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -19,6 +21,7 @@ services:
     restart: "no"
 
   web:
+    image: lumiq:${LUMIQ_TAG:-latest}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -45,8 +48,10 @@ services:
       retries: 3
 
   worker:
-    # 默认不启动（见文件头的 profile 说明）。定时任务平时跑在 web 进程里。
+    # 默认不启动：只在专门跑定时任务的那台机器上用 --profile worker。
+    # 不依赖 migrate：迁移只在 web 那台跑，这台只连同一个库。
     profiles: ["worker"]
+    image: lumiq:${LUMIQ_TAG:-latest}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -55,9 +60,6 @@ services:
     restart: unless-stopped
     volumes:
       - lumiq-data:/data
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
 
 # SQLite 的库文件放这里。不用 bind mount：Docker Desktop for Mac 的文件共享层上文件锁不可靠。
 # 用 PostgreSQL 时这个卷是空的，不碍事。

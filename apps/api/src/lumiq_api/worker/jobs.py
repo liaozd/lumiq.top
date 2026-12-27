@@ -7,8 +7,20 @@ from ..budget import limiter
 from ..content.store import ContentStore
 from ..settings import get_settings
 
-# 和 procrastinate 那边的 cron（*/5 * * * *）保持一致
-REFRESH_SECONDS = 300
+# cron 只能按整点表示，间隔换算成离得最近的这些小时数之一
+CRON_HOURS = (1, 2, 3, 4, 6, 8, 12)
+
+
+def refresh_seconds() -> int:
+    """刷新间隔，来自 CONTENT_REFRESH_SECONDS，最少一分钟。两个调度器都以它为准。"""
+    return max(60, get_settings().content_refresh_seconds)
+
+
+def refresh_cron(seconds: int) -> str:
+    """把间隔换算成整点的 cron 表达式，给 procrastinate 用：6 小时 → 0 */6 * * *。"""
+    hours = max(1, round(seconds / 3600))
+    nearest = min(CRON_HOURS, key=lambda h: (abs(h - hours), h))
+    return f"0 */{nearest} * * *"
 
 
 async def refresh_content(store: ContentStore, http) -> None:

@@ -19,7 +19,7 @@ from ..content.store import ContentStore
 from ..db import database_url, is_sqlite, psycopg_conninfo
 from ..settings import get_settings
 from . import jobs
-from .jobs import REFRESH_SECONDS, Job
+from .jobs import Job
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ def build_app(store: ContentStore, http) -> App:
     connector = PsycopgConnector(conninfo=psycopg_conninfo())
     app = App(connector=connector)
 
-    @app.periodic(cron="*/5 * * * *")
+    @app.periodic(cron=jobs.refresh_cron(jobs.refresh_seconds()))
     @app.task(name="refresh_content", lock="content_refresh")
     async def refresh_content(timestamp: int | None = None) -> None:
         await jobs.refresh_content(store, http)
@@ -127,7 +127,9 @@ def build_loop(store: ContentStore, http, run_at_start: bool = True) -> LoopSche
         await jobs.refresh_content(store, http)
 
     scheduler = LoopScheduler()
-    scheduler.add(LoopJob("refresh_content", refresh, every_seconds=REFRESH_SECONDS), run_at_start)
+    scheduler.add(
+        LoopJob("refresh_content", refresh, every_seconds=jobs.refresh_seconds()), run_at_start
+    )
     scheduler.add(LoopJob("daily_cleanup", jobs.daily_cleanup, daily=True), run_at_start)
     return scheduler
 
@@ -179,7 +181,10 @@ class EmbeddedWorker:
         if is_sqlite():
             loop = build_loop(self._store, self._http, run_at_start=False)
             self._task = asyncio.create_task(loop.run_forever())
-            logger.info("定时任务已在 web 进程内启动：进程内调度器，每 %d 秒刷新", REFRESH_SECONDS)
+            logger.info(
+                "定时任务已在 web 进程内启动：进程内调度器，每 %d 秒刷新",
+                jobs.refresh_seconds(),
+            )
         else:
             self._task = asyncio.create_task(self._run_queue())
             logger.info("定时任务已在 web 进程内启动：procrastinate")
@@ -211,7 +216,9 @@ async def run_forever() -> None:
     async with httpx.AsyncClient(timeout=10) as http:
         if is_sqlite():
             # 启动时的首次刷新由调度器的"第一次 tick 就到点"完成
-            logger.info("SQLite：用进程内的调度器代替队列，每 %d 秒刷新一次", REFRESH_SECONDS)
+            logger.info(
+                "SQLite：用进程内的调度器代替队列，每 %d 秒刷新一次", jobs.refresh_seconds()
+            )
             await build_loop(store, http).run_forever()
             return
         await store.refresh(s.site_origin, s.static_dir, http)

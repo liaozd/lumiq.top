@@ -8,6 +8,8 @@ out
 .env.*
 *.pem
 openspec
+infra
+scripts
 .DS_Store
 .venv
 **/.venv
