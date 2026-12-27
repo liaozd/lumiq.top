@@ -88,6 +88,20 @@
   environment:
     LUMIQ_TAG: "{{ image_tag }}"
   tasks:
+    # 先查端口，再动任何东西：不然迁移都跑完了，才在起 web 时发现端口被占（frps、别的站点……）
+    - name: 远程现在监听的端口
+      ansible.builtin.command: ss -ltn
+      register: listeners
+      changed_when: false
+
+    - name: lumiq_port 没有被别的服务占用
+      ansible.builtin.assert:
+        that:
+          - listeners.stdout_lines | select('search', '[:.]' ~ lumiq_port ~ '\\s') | list | length == 0
+        fail_msg: >-
+          远程的 {{ lumiq_port }} 端口已经被占用了。改 deploy.ini 里的 lumiq_port，
+          再把 nginx 的转发指向新端口。
+
     - name: 部署目录
       ansible.builtin.file:
         path: "{{ lumiq_web_dir }}"

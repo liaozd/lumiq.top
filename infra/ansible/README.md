@@ -28,7 +28,7 @@
 
 - Docker 和 compose v2、Python 3、rsync（Ansible 在远程执行模块和接收镜像要用）
 - 能免密 ssh 登录
-- 端口 `8000` 没被占用（web 只绑 `127.0.0.1:8000`，nginx 转到这里）
+- 一个空着的端口给 web 用（默认 8000；被别的服务占了就在 `deploy.ini` 里改 `lumiq_port`），nginx 转发到它
 
 两台都是 x86_64，镜像在本地构建一次直接能用；架构不一样时见下面的 `lumiq_platform`。
 
@@ -49,7 +49,7 @@ cp infra/ansible/deploy.example.ini infra/ansible/deploy.ini
 | `[web]` 下的 `ansible_host` / `ansible_port` / `ansible_user` | 远程机器的地址、ssh 端口、用户 |
 | `lumiq_web_dir` / `lumiq_worker_dir` | 两台机器上的部署目录，默认都是 `/opt/lumiq` |
 | `lumiq_worker_become` | 本机这组任务是否用 sudo，默认 `True`（部署目录在 `/opt` 下）。改了 `lumiq_worker_dir` 到自己有权限的路径就可以设为 `False` |
-| `lumiq_port` | web 在远程监听的端口 |
+| `lumiq_port` | web 在远程监听的端口，只绑 `127.0.0.1`。必须是远程上空着的端口（剧本会先检查，被占了就停下来），nginx 转发到它 |
 | `lumiq_web_workers` | uvicorn 进程数，每个约 130 MB |
 | `lumiq_db_host` | 数据库地址，web 和 worker 都从外网连（两台机器不在同一个网段） |
 | `lumiq_db_port` / `lumiq_db_name` / `lumiq_db_user` / `lumiq_db_password` | 数据库端口、库、账号、密码 |
