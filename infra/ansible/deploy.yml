@@ -96,7 +96,8 @@
       changed_when: false
 
     - name: 远程上各个容器发布的端口
-      ansible.builtin.command: docker ps --format {{ '{{.Names}} {{.Ports}}' }}
+      # 格式串里有空格，渲染出来的命令要自带引号，不然 command 模块会把它拆成两个参数
+      ansible.builtin.command: docker ps --format '{{ '{{.Names}} {{.Ports}}' }}'
       register: container_ports
       changed_when: false
 
