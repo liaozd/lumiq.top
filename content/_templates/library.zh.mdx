@@ -6,8 +6,8 @@ url: https://example.com/original
 sourceKind: article # article | paper | video | talk | book | other
 publishedAt: 2026-01-01 # 原文发布日期，不知道可以删掉这一行
 originalLang: en
-rights: summary-only # licensed（已获授权）| public-domain（公有领域）| summary-only（仅摘要与引用）
-# 授权说明。只有 publishAs 为 full 时必填，写明授权来自哪里，例如"作者邮件同意，2026-06-01"
+rights: summary-only # licensed（已获授权）| public-domain（公有领域）| summary-only（仅摘要与引用）| unlicensed（未获授权的署名转载）
+# 权利说明。publishAs 为 full 时必填：已授权的写明授权来自哪里，例如"作者邮件同意，2026-06-01"；未获授权的如实写，例如"非官方翻译，著作权归原作者，如有异议立即删除"
 rightsNote: ""
 publishAs: summary # full（全文译文）| summary（摘要）| notes（只有批注）
 translationNote: AI 初译，人工通读校对
@@ -18,9 +18,9 @@ topics: [Agent]
 
 <!--
 权利规则：
-- 没有拿到全文转载授权的，publishAs 只能是 summary 或 notes。摘要形式下，直接引用原文的总长度不要超过原文的十分之一，每段引用不超过两句话，并且必须能跳回原文（页面顶部的原文链接就是入口）。
-- publishAs 为 full 时，rights 必须是 licensed 或 public-domain，并且 rightsNote 不能为空，否则构建失败。
-- 不要把原文的图片复制进 content/media/，除非同样有授权。
+- 没有拿到全文转载授权、又不想发全文的，publishAs 用 summary 或 notes。摘要形式下，直接引用原文的总长度不要超过原文的十分之一，每段引用不超过两句话，并且必须能跳回原文（页面顶部的原文链接就是入口）。
+- publishAs 为 full 时，rights 不能是 summary-only，并且 rightsNote 不能为空，否则构建失败。已授权的写授权凭据；没拿到授权的署名转载把 rights 写成 unlicensed，并在 rightsNote 里如实说明，页面会照实显示。
+- 原文的图片放 apps/web/public/images/<slug>/，路径不要以 /library/ 开头（会被站内链接校验当成条目 slug）。
 - 批注默认就是公开的。不想公开的笔记不要写进这个文件。
 -->
 

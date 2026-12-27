@@ -132,4 +132,14 @@ describe('libraryFrontmatter', () => {
   it('原文链接必须是合法地址', () => {
     expect(libraryFrontmatter.safeParse({ ...entry, url: 'not-a-url' }).success).toBe(false)
   })
+
+  it('全文译文可以是未获授权的署名转载', () => {
+    const r = libraryFrontmatter.safeParse({
+      ...entry,
+      rights: 'unlicensed',
+      rightsNote: '著作权归原作者',
+      publishAs: 'full',
+    })
+    expect(r.success).toBe(true)
+  })
 })

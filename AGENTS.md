@@ -71,7 +71,7 @@ openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应
 
 - frontmatter 不合规、案例正文的前六个二级标题不是"问题 / 本人角色 / 技术方案 / 可验证结果 / 演示·代码·截图 / 边界与不足"、站内链接指向不存在的 slug，这三种情况都会让构建失败。错误信息里有文件路径和字段。
 - 某语言没有内容的页面不生成；主导航只列出有内容的栏目（搜索除外，始终存在）。
-- 文库条目 `publishAs: full` 时，`rights` 必须是 `licensed` 或 `public-domain` 且填写 `rightsNote`，否则构建失败。没有全文转载权利的只能发摘要或批注。
+- 文库条目 `publishAs: full` 时，`rights` 不能是 `summary-only`，并且必须填写 `rightsNote`，否则构建失败。已授权的写授权凭据；没拿到授权的转载用 `rights: unlicensed`，在 `rightsNote` 里如实说明，页面会照实显示"署名转载，未获授权"。
 - 批注默认就是公开的，没有私有开关。不想公开的笔记不要写进仓库。
 - 案例 frontmatter 的 `links.product` 存在时案例页只外链；没有站点而 `download` 存在时提供下载入口。案例页不出现定价或订阅。
 
@@ -103,4 +103,4 @@ openspec/           需求与变更. 动手前先读 openspec/changes/ 里对应
 
 ## 现状
 
-文库与站内搜索已实现，等站长提供首批条目。`apps/api` 的代码已落地：内容接口、MCP、Agent、联系留言、定时任务。本地不装 PostgreSQL 就能跑测试和整站（`scripts/dev.sh`）。还没有验证的：用真实模型跑 Agent、外部 nginx 联调、CI 在 GitHub 上跑通、PostgreSQL 下的 compose 部署。详见 `openspec/changes/add-platform-api/tasks.md`。
+文库与站内搜索已实现，文库已有首条条目（全文译文）。`apps/api` 的代码已落地：内容接口、MCP、Agent、联系留言、定时任务。本地不装 PostgreSQL 就能跑测试和整站（`scripts/dev.sh`）。还没有验证的：用真实模型跑 Agent、外部 nginx 联调、CI 在 GitHub 上跑通、PostgreSQL 下的 compose 部署。详见 `openspec/changes/add-platform-api/tasks.md`。

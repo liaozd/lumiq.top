@@ -379,18 +379,19 @@ export function checkInternalLinks(c: Content): Issue[] {
  * 对应的是法律风险而不是风格问题，所以这条是强制校验：`publishAs` 为 full 时，
  * `rights` 必须是 licensed 或 public-domain，且 `rightsNote` 非空。
  */
+/** 全文译文的权利校验：`summary-only` 不能发全文；其余权利类型都必须写明依据，未获授权的也要如实写。 */
 export function checkLibraryRights(item: Loaded<LibraryFrontmatter>): Issue[] {
   const f = item.frontmatter
   if (f.publishAs !== 'full') return []
   const problems: string[] = []
   if (f.rights === 'summary-only') problems.push(`权利类型是 summary-only（${f.rights}）`)
-  if (!f.rightsNote.trim()) problems.push('缺少授权说明 rightsNote')
+  if (!f.rightsNote.trim()) problems.push('缺少权利说明 rightsNote')
   if (problems.length === 0) return []
   return [
     {
       file: item.file,
       path: '(frontmatter)',
-      message: `发布形式为全文译文，但${problems.join('，且')}。没有全文转载权利的条目请把 publishAs 改为 summary`,
+      message: `发布形式为全文译文，但${problems.join('，且')}。只发摘要的条目请把 publishAs 改为 summary；未获授权的转载把 rights 写成 unlicensed 并在 rightsNote 里如实说明`,
     },
   ]
 }

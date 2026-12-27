@@ -67,8 +67,8 @@ export type PageFrontmatter = z.infer<typeof pageFrontmatter>
 export const LIBRARY_SOURCE_KINDS = ['article', 'paper', 'video', 'talk', 'book', 'other'] as const
 export type LibrarySourceKind = (typeof LIBRARY_SOURCE_KINDS)[number]
 
-/** 权利类型：已获授权 / 公有领域 / 仅摘要与引用 */
-export const LIBRARY_RIGHTS = ['licensed', 'public-domain', 'summary-only'] as const
+/** 权利类型：已获授权 / 公有领域 / 仅摘要与引用 / 未获授权的署名转载 */
+export const LIBRARY_RIGHTS = ['licensed', 'public-domain', 'summary-only', 'unlicensed'] as const
 export type LibraryRights = (typeof LIBRARY_RIGHTS)[number]
 
 /** 发布形式：全文译文 / 摘要 / 只有批注 */
@@ -81,7 +81,7 @@ export type LibraryReadingStatus = (typeof LIBRARY_READING_STATUS)[number]
 
 /**
  * 文库条目的 frontmatter。一个来源一个文件。
- * `publishAs` 为 full 时必须 `rights` 为 licensed 或 public-domain 且填写 `rightsNote`，这条由内容层校验。
+ * `publishAs` 为 full 时 `rights` 不能是 summary-only，并且必须填写 `rightsNote`（授权凭据，或者未获授权的如实说明），这条由内容层校验。
  */
 export const libraryFrontmatter = z.object({
   title: z.string().min(1),

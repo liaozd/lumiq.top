@@ -125,6 +125,8 @@ async def client(store, monkeypatch):
 
     for name in ("DATABASE_URL", "ENABLE_AGENT", "ENABLE_MCP"):
         monkeypatch.delenv(name, raising=False)
+    # 应用启动时会去拉已发布的索引：指到一个连不上的地址，既不依赖外网，也保证"索引未加载"的前提成立
+    monkeypatch.setenv("SITE_ORIGIN", "http://127.0.0.1:9")
     get_settings.cache_clear()
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
