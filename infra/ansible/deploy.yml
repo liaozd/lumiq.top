@@ -88,19 +88,47 @@
   environment:
     LUMIQ_TAG: "{{ image_tag }}"
   tasks:
-    # 先查端口，再动任何东西：不然迁移都跑完了，才在起 web 时发现端口被占（frps、别的站点……）
-    - name: 远程现在监听的端口
-      ansible.builtin.command: ss -ltn
+    # 先查端口，再动任何东西：不然迁移都跑完了，才在起 web 时发现端口被占（frps、别的站点……）。
+    # 本项目自己的 web 容器也发布这个端口，重新部署时它会被替换掉，不算占用，要排除掉。
+    - name: 远程现在监听的端口（带进程）
+      ansible.builtin.command: ss -ltnp
       register: listeners
+      changed_when: false
+
+    - name: 远程上各个容器发布的端口
+      ansible.builtin.command: docker ps --format {{ '{{.Names}} {{.Ports}}' }}
+      register: container_ports
+      changed_when: false
+
+    - name: 属于本项目 compose 项目的容器
+      ansible.builtin.command: >-
+        docker ps --filter label=com.docker.compose.project.working_dir={{ lumiq_web_dir }}
+        --format {{ '{{.Names}}' }}
+      register: own_containers
       changed_when: false
 
     - name: lumiq_port 没有被别的服务占用
       ansible.builtin.assert:
         that:
-          - listeners.stdout_lines | select('search', '[:.]' ~ lumiq_port ~ '\\s') | list | length == 0
+          - docker_hits | length == 0
+          - host_hits | length == 0
         fail_msg: >-
-          远程的 {{ lumiq_port }} 端口已经被占用了。改 deploy.ini 里的 lumiq_port，
-          再把 nginx 的转发指向新端口。
+          远程的 {{ lumiq_port }} 端口已经被别的服务占用了：
+          {{ (docker_hits + host_hits) | join('；') }}。
+          改 deploy.ini 里的 lumiq_port，再把 nginx 的转发指向新端口。
+      vars:
+        # 逐个转义容器名再拼成 or；没有自己的容器时用一个永远不匹配的正则
+        own_pattern: '^({{ own_containers.stdout_lines | map("regex_escape") | join("|") if own_containers.stdout_lines else "(?!x)x" }})\s'
+        # 发布了这个端口的容器（地址形如 127.0.0.1:7004->8000/tcp 或 [::]:7004->8000/tcp），去掉本项目自己的
+        docker_hits: >-
+          {{ container_ports.stdout_lines
+             | select('search', '[\]:]' ~ lumiq_port ~ '->')
+             | reject('search', own_pattern) | list }}
+        # 宿主机上直接监听这个端口的进程；docker-proxy 是容器发布的端口，上面已经算过
+        host_hits: >-
+          {{ listeners.stdout_lines
+             | select('search', '[:.]' ~ lumiq_port ~ '\\s')
+             | reject('search', 'docker-proxy') | list }}
 
     - name: 部署目录
       ansible.builtin.file:
