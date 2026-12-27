@@ -303,7 +303,7 @@ describe('文库内容', () => {
   })
 })
 
-describe('全文译文必须有授权说明', () => {
+describe('全文译文必须有权利说明', () => {
   const full = (slug: string, rights: string, note: string) =>
     entry(slug, `rights: ${rights}\nrightsNote: "${note}"\npublishAs: full`)
 
@@ -312,6 +312,17 @@ describe('全文译文必须有授权说明', () => {
       loadContent(fixture(full('a', 'licensed', '作者邮件同意'))) &&
         checkLibraryRights(loadContent(fixture(full('a', 'licensed', '作者邮件同意'))).library[0]),
     ).toEqual([])
+  })
+
+  it('未获授权的署名转载如实写了说明时通过', () => {
+    const c = loadContent(fixture(full('a', 'unlicensed', '著作权归原作者')))
+    expect(checkLibraryRights(c.library[0])).toEqual([])
+    expect(() => validateContent(c)).not.toThrow()
+  })
+
+  it('未获授权却没有写说明时失败', () => {
+    const c = loadContent(fixture(full('a', 'unlicensed', '')))
+    expect(checkLibraryRights(c.library[0])[0].message).toContain('rightsNote')
   })
 
   it('权利类型是仅摘要却发布全文时失败，并指出字段', () => {
@@ -323,7 +334,7 @@ describe('全文译文必须有授权说明', () => {
     expect(() => validateContent(c)).toThrowError(ContentError)
   })
 
-  it('已授权但没有填说明时失败', () => {
+  it('写了授权但没有填说明时失败', () => {
     const c = loadContent(fixture(full('a', 'licensed', '')))
     expect(checkLibraryRights(c.library[0])[0].message).toContain('rightsNote')
   })

@@ -1,0 +1,272 @@
+---
+title: 构建有效的 Agent
+originalTitle: Building effective agents
+author: Erik Schluntz、Barry Zhang（Anthropic）
+url: https://www.anthropic.com/research/building-effective-agents
+sourceKind: article
+publishedAt: 2024-12-19
+originalLang: en
+rights: unlicensed
+rightsNote: 非官方中文翻译，著作权归 Anthropic，如有异议立即删除
+publishAs: full
+translationNote: AI 翻译，术语和行文按站长习惯整理，以原文为准
+added: 2026-12-27
+status: done
+topics: [Agent, 工作流, 工具设计]
+---
+
+*译者注：这是 Anthropic 工程团队一篇文章的中文翻译，非官方，一切以[原文](https://www.anthropic.com/research/building-effective-agents)为准。译文里的 Agent、提示词、token 等词保留原样；图片取自原文，没有翻译，每张图下面配了一行中文说明，点图片可以看大图。*
+
+<figure>
+<a href="/images/building-effective-agents/cover.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/cover.webp" alt="原文封面：三格拼贴，左格是带节点的曲线，中格是绿色方格纸上的圆规，右格是等压线天气图" width="1408" height="792" />
+  </a>
+</figure>
+
+*注：本文描述的工具生态自 2024 年 12 月以来已有很大变化。我们目前的做法见[我们如何构建 Claude Managed Agents](https://www.anthropic.com/engineering/managed-agents)和 [Managed Agents 文档](https://platform.claude.com/docs/en/managed-agents/overview)。*
+
+过去一年里，我们和几十个团队的 LLM（大语言模型）Agent 打过交道，横跨各个行业。有一个观察是一致的：最成功的那些实现，用的都不是复杂的框架或专门的库，而是一些简单、可以组合的模式。
+
+这篇文章分享我们从客户和自己构建 Agent 的过程中学到的东西，并给开发者一些实用的建议。
+
+## Agent 是什么
+
+"Agent"可以有好几种定义。有的客户把它定义为完全自主的系统：长时间独立运行，调用各种工具来完成复杂任务。也有人用它指那些更"听话"的实现：沿着预先定义好的工作流走。在 Anthropic，我们把这两类统称为 **agentic 系统**，但在架构上把两样东西分开：**工作流（workflow）**和 **Agent**。
+
+- **工作流**：LLM 和工具按照预先写好的代码路径被编排在一起。
+- **Agent**：由 LLM 自己动态决定过程怎么走、工具怎么用，如何完成任务的控制权在它手里。
+
+下面我们分别展开这两类系统。附录 1（"Agent 的实际应用"）会讲两个客户认为特别有价值的领域。
+
+## 什么时候该用 Agent，什么时候不该
+
+用 LLM 搭应用时，我们建议先找最简单可行的方案，确有必要时再加复杂度。这可能意味着根本不搭 agentic 系统。这类系统常常是用延迟和成本换更好的任务表现，你得想清楚这笔交换在什么时候划算。
+
+确实需要更复杂时，任务定义清晰、要的是可预测和一致，用工作流；需要灵活性、要在规模上让模型自己决策，用 Agent。不过对很多应用来说，把单次 LLM 调用配好检索和上下文示例，通常就够了。
+
+## 什么时候用框架、怎么用
+
+有很多框架能让 agentic 系统更容易实现，比如：
+
+- [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview)；
+- AWS 的 [Strands Agents SDK](https://strandsagents.com/latest/)；
+- [Rivet](https://rivet.ironcladapp.com/)，一个拖拽式的图形化 LLM 工作流搭建工具；
+- [Vellum](https://www.vellum.ai/)，另一个用来搭建和测试复杂工作流的图形化工具。
+
+这些框架把调用 LLM、定义和解析工具、把多次调用串起来这类底层的常规工作简化了，上手很快。但它们往往会多出一层抽象，把底层的提示词和响应遮住，调试起来更难。它们也容易诱使你在一个简单方案就够用的地方加上复杂度。
+
+我们建议开发者先直接用 LLM API：很多模式几行代码就能实现。如果要用框架，确保你理解底层的代码。对"框架底下到底发生了什么"想当然，是客户出错的一个常见来源。
+
+一些示例实现可以看我们的 [cookbook](https://platform.claude.com/cookbook/patterns-agents-basic-workflows)。
+
+## 基本构件、工作流和 Agent
+
+这一节讲我们在生产环境里见到的 agentic 系统的常见模式。从最基础的构件——增强后的 LLM——开始，复杂度逐步上升：先是简单的组合式工作流，最后是自主的 Agent。
+
+### 基本构件：增强后的 LLM
+
+agentic 系统的基本构件，是加上检索、工具、记忆这类能力的 LLM。我们现在的模型能主动用这些能力：自己生成搜索查询，挑选合适的工具，决定该记住哪些信息。
+
+<figure>
+<a href="/images/building-effective-agents/augmented-llm.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/augmented-llm.webp" alt="增强后的 LLM：LLM 接收输入、给出输出，下方连着检索、工具、记忆三个方框" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>增强后的 LLM：模型从检索拿查询结果，通过工具发起调用，用记忆读写信息。</figcaption>
+</figure>
+
+实现上建议把注意力放在两点：一是让这些能力贴合你的具体场景，二是给 LLM 一个简单、文档齐全的接口。实现的方式很多，其中一种是通过我们不久前发布的 [Model Context Protocol](https://www.anthropic.com/news/model-context-protocol)：只需一个简单的[客户端实现](https://modelcontextprotocol.io/tutorials/building-a-client#building-mcp-clients)，就能接入一个不断壮大的第三方工具生态。
+
+本文接下来的部分，都假设每次 LLM 调用都能用上这些增强能力。
+
+### 工作流：提示词链
+
+提示词链把一个任务拆成固定的一串步骤，每次 LLM 调用处理上一次调用的输出。任何中间步骤上都可以加程序化的检查（下图里的 "gate"），确认过程还在正轨上。
+
+<figure>
+<a href="/images/building-effective-agents/prompt-chaining.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/prompt-chaining.webp" alt="提示词链工作流：输入依次经过三次 LLM 调用，第一次之后有一道检查，通过则继续，不通过则退出" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>提示词链：每一步处理上一步的输出，中间可以加一道程序检查（gate），通过了才往下走。</figcaption>
+</figure>
+
+**何时使用：** 任务能干净利落地拆成固定的子任务时最合适。目的是用延迟换更高的准确率：让每一次 LLM 调用都变成一件更简单的事。
+
+**适用的例子：**
+
+- 先生成营销文案，再把它翻译成另一种语言。
+- 先写一份文档的大纲，检查大纲是否满足某些条件，再根据大纲写出文档。
+
+### 工作流：路由
+
+路由先给输入分类，再把它交给专门的后续任务。这样做的好处是各管各的，提示词也可以写得更专。没有这一步，针对某一类输入做的优化，可能会拖累其他输入上的表现。
+
+<figure>
+<a href="/images/building-effective-agents/routing.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/routing.webp" alt="路由工作流：输入先经过一次负责分路的 LLM 调用，再分派给三个专门的 LLM 调用之一，最后得到输出" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>路由：一次专门的 LLM 调用负责分类，输入只走其中一条分支。</figcaption>
+</figure>
+
+**何时使用：** 任务复杂、能明显分成几类、分开处理更好的时候。前提是分类要准，用 LLM 或者更传统的分类模型、算法都行。
+
+**适用的例子：**
+
+- 把不同类型的客服问题（一般咨询、退款、技术支持）分到不同的下游流程、提示词和工具上。
+- 简单、常见的问题交给 Claude Haiku 4.5 这样小而便宜的模型，难的和少见的交给 Claude Sonnet 4.5 这样更强的模型，以求最好的效果。
+
+### 工作流：并行
+
+LLM 有时可以同时干一件事的几个部分，输出再由程序汇总。这个工作流叫并行，有两种主要形态：
+
+- **分段（sectioning）**：把任务拆成相互独立的子任务，同时跑。
+- **投票（voting）**：同一个任务跑多次，得到多样的输出。
+
+<figure>
+<a href="/images/building-effective-agents/parallelization.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/parallelization.webp" alt="并行工作流：输入同时交给三次 LLM 调用，结果汇入一个聚合器，再得到输出" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>并行：几次 LLM 调用同时进行，结果交给程序聚合。</figcaption>
+</figure>
+
+**何时使用：** 子任务可以并行以换取速度，或者需要多个视角、多次尝试才能得到更可信的结果时，并行很有效。对有多个考量点的复杂任务，把每个考量点交给单独的一次 LLM 调用，让它一次只专注一件事，通常表现更好。
+
+**适用的例子：**
+
+- 分段：
+  - 做护栏：一个模型实例处理用户请求，另一个检查这些请求里有没有不当内容。这通常比让同一次 LLM 调用既管护栏又管正事效果更好。
+  - 自动化评测：每次 LLM 调用评估模型在某条提示词下表现的一个不同侧面。
+- 投票：
+  - 审查一段代码有没有漏洞：用几份不同的提示词各自审查，发现问题就标出来。
+  - 判断一段内容是否不当：多份提示词各看一个侧面，或者要求不同的投票门槛，在误报和漏报之间找平衡。
+
+### 工作流：编排者—执行者
+
+在编排者—执行者（orchestrator-workers）工作流里，处于中心的 LLM 动态地拆解任务，把子任务派给执行者的 LLM，最后把它们的结果综合起来。
+
+<figure>
+<a href="/images/building-effective-agents/orchestrator-workers.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/orchestrator-workers.webp" alt="编排者—执行者工作流：输入交给编排者，编排者把任务派给三次 LLM 调用，结果由综合器合成后输出" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>编排者—执行者：子任务由编排者临时决定，执行者的结果最后被综合起来。</figcaption>
+</figure>
+
+**何时使用：** 适合那些无法预知需要哪些子任务的复杂工作。以写代码为例，要改几个文件、每个文件怎么改，多半取决于具体的任务。它和并行在形状上很像，关键差别在灵活性：子任务不是预先定好的，而是由编排者根据具体的输入决定。
+
+**适用的例子：**
+
+- 每次都要对多个文件做复杂改动的编程产品。
+- 需要从多个来源收集和分析信息、找出可能相关内容的搜索任务。
+
+### 工作流：评估者—优化者
+
+在评估者—优化者（evaluator-optimizer）工作流里，一次 LLM 调用生成回答，另一次在循环里给出评估和反馈。
+
+<figure>
+<a href="/images/building-effective-agents/evaluator-optimizer.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/evaluator-optimizer.webp" alt="评估者—优化者工作流：生成器给出方案交给评估者，被否决时带着反馈回到生成器，被接受时输出" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>评估者—优化者：生成器给出方案，评估者要么接受，要么带着反馈退回。</figcaption>
+</figure>
+
+**何时使用：** 评估标准清晰、反复打磨能带来可衡量的改进时特别有效。合适的信号有两个：一是人把反馈说清楚之后，LLM 的回答确实能变好；二是 LLM 自己也能给出这样的反馈。这很像人类作者打磨一篇像样的文稿时要经历的反复修改。
+
+**适用的例子：**
+
+- 文学翻译：译者 LLM 一开始可能抓不住某些微妙之处，但评估者 LLM 能给出有用的批评。
+- 复杂的搜索任务：要搜好几轮、分析好几轮才能收集到全面的信息，由评估者决定还要不要再搜。
+
+### Agent
+
+随着 LLM 在几项关键能力上成熟——理解复杂输入、推理和规划、可靠地使用工具、从错误中恢复——Agent 开始进入生产环境。Agent 的工作从人这边开始：或者是一道指令，或者是一段交互式的讨论。任务明确之后，它就独立地规划和执行，需要更多信息或判断时可能回头找人。执行过程中，关键在于每一步都从环境拿到"真实依据"（比如工具调用的结果、代码运行的结果），以此评估自己的进度。Agent 可以在检查点停下来等人的反馈，遇到阻碍时也一样。任务通常在完成时结束，但也常见加上停止条件（比如最大迭代次数）来保持控制。
+
+<figure>
+<a href="/images/building-effective-agents/autonomous-agent.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/autonomous-agent.webp" alt="自主 Agent：LLM 调用向环境发出动作，环境返回反馈，循环往复；人可以在过程中介入，也可以停下" width="1600" height="666" loading="lazy" />
+  </a>
+  <figcaption>自主 Agent：LLM 在"动作—反馈"的循环里运行，人可以随时介入或叫停。</figcaption>
+</figure>
+
+Agent 能处理复杂的任务，但实现起来往往很直白：通常就是 LLM 在一个循环里根据环境反馈使用工具。所以把工具集和它们的文档设计得清楚、周到，是至关重要的。工具开发的最佳实践我们放在附录 2（"给你的工具做提示词工程"）里展开。
+
+**何时使用：** 适合开放式的问题：需要的步数很难甚至无法预知，也没法写死一条固定路径。LLM 可能要运行很多轮，你必须对它的决策有一定程度的信任。Agent 的自主性让它们很适合在受信任的环境里扩大任务的规模。
+
+自主也意味着更高的成本，以及错误累积的可能。我们建议在沙盒环境里充分测试，并配上合适的护栏。
+
+**适用的例子：** 下面两个例子来自我们自己的实现：
+
+- 一个解决 [SWE-bench 任务](https://www.anthropic.com/research/swe-bench-sonnet)的编程 Agent，要根据一段任务描述修改很多文件；
+- 我们的["computer use" 参考实现](https://github.com/anthropics/anthropic-quickstarts/tree/main/computer-use-demo)，Claude 通过操作电脑来完成任务。
+
+<figure>
+<a href="/images/building-effective-agents/coding-agent.webp" target="_blank" rel="noopener noreferrer">
+    <img src="/images/building-effective-agents/coding-agent.webp" alt="编程 Agent 的高层流程：人、接口、LLM、环境四条泳道，先反复澄清直到任务清楚，再向环境搜索文件、写代码、跑测试直到通过，最后向人展示结果" width="1600" height="1110" loading="lazy" />
+  </a>
+  <figcaption>一个编程 Agent 的高层流程：先把任务问清楚，再对着环境边做边测，直到测试通过。</figcaption>
+</figure>
+
+## 组合与改造这些模式
+
+这些构件不是规定动作。它们是常见的模式，开发者可以改造、组合，去适配不同的场景。和做任何 LLM 功能一样，成功的关键是衡量表现、迭代实现。再说一遍：只有当复杂度确实能带来更好的结果时，才考虑加上它。
+
+## 总结
+
+在 LLM 这个领域，成功不在于搭出最精巧的系统，而在于搭出适合你需要的那个系统。从简单的提示词开始，用全面的评测去优化，只有在更简单的方案不够用时，才加上多步的 agentic 系统。
+
+实现 Agent 时，我们尽量遵循三条核心原则：
+
+1. 设计上保持**简单**。
+2. 把**透明**放在前面：明确展示 Agent 的规划步骤。
+3. 通过充分的工具**文档和测试**，仔细打磨 Agent 与计算机之间的接口（ACI）。
+
+框架能帮你快速起步，但走向生产时，不要犹豫，该减掉的抽象层就减掉，用基本的组件去搭。遵循这些原则，你做出来的 Agent 不只是能力强，还可靠、可维护，并且被用户信任。
+
+## 附录 1：Agent 的实际应用
+
+和客户的合作让我们看到两类特别有前景的 AI Agent 应用，它们说明了上面这些模式的实际价值。这两个应用都体现了同一个道理：当任务既需要对话又需要行动、有清晰的成功标准、能形成反馈回路、并且有实质意义上的人工监督时，Agent 的价值最大。
+
+### A. 客户支持
+
+客户支持把人们熟悉的聊天机器人界面，和通过工具接入的更强能力结合在一起。它天然适合比较开放的 Agent，原因是：
+
+- 支持对话本身就是一来一回的交流，同时又需要获取外部信息、执行操作；
+- 可以接入工具去取客户数据、订单记录和知识库文章；
+- 退款、更新工单这类操作可以由程序完成；
+- 成功与否可以用用户定义的"解决"来清楚地衡量。
+
+已经有几家公司用按效果收费的模式证明了这条路可行：只对成功解决的对话收费。这说明它们对自己 Agent 的效果有信心。
+
+### B. 编程 Agent
+
+软件开发是 LLM 功能潜力特别大的领域，能力已经从代码补全演进到自主解决问题。Agent 在这里尤其有效，原因是：
+
+- 代码方案可以用自动化测试来验证；
+- Agent 可以拿测试结果当反馈，反复改进方案；
+- 问题空间定义清晰、结构良好；
+- 输出质量可以客观衡量。
+
+在我们自己的实现里，Agent 现在只凭一段 pull request 的描述，就能解决 [SWE-bench Verified](https://www.anthropic.com/research/swe-bench-sonnet) 基准里真实的 GitHub issue。不过，自动化测试能验证功能对不对；要确保方案符合更大的系统要求，人的审查仍然不可少。
+
+## 附录 2：给你的工具做提示词工程
+
+不管你搭的是哪一种 agentic 系统，工具多半都是 Agent 的重要部分。工具让 Claude 能和外部服务、API 交互，办法是在我们的 API 里把工具的结构和定义写清楚。Claude 回复时，如果打算调用某个工具，会在 API 响应里带上一个[工具调用块](https://docs.anthropic.com/en/docs/build-with-claude/tool-use#example-api-response-with-a-tool-use-content-block)。工具的定义和规格，应当和你的整体提示词一样，在提示词工程上得到同等的重视。在这个简短的附录里，我们讲讲怎么给你的工具做提示词工程。
+
+同一个动作往往有好几种写法。比如指定一次文件修改，可以写一个 diff，也可以把整个文件重写一遍；要输出结构化内容，可以把代码放在 markdown 里返回，也可以放在 JSON 里。从软件工程的角度看，这些差别只是表面的，彼此之间可以无损转换。但对 LLM 来说，有些格式写起来要难得多：写 diff 要求在动笔写新代码之前，就知道块头里改动了几行；和放在 markdown 里相比，把代码写进 JSON 要额外转义换行和引号。
+
+决定工具格式时，我们的建议是：
+
+- 给模型留足够的 token 去"思考"，别让它写到一半才发现把自己逼进了死角。
+- 格式尽量贴近模型在互联网文本里自然见过的样子。
+- 确保没有格式上的"额外负担"，比如要精确数清成千上万行代码，或者要对它写的任何代码做字符串转义。
+
+一个经验法则：想想人们在人机交互界面（HCI）上花了多少功夫，然后打算在 Agent 与计算机的接口（ACI）上花同样多的功夫。具体怎么做，有这几点想法：
+
+- 站在模型的角度想。只看描述和参数，这个工具怎么用是一目了然的，还是得仔细琢磨？如果是后者，模型多半也一样。一个好的工具定义通常包含用法示例、边界情况、输入格式要求，以及和其他工具的清晰界限。
+- 能不能改一改参数名或描述，让事情更明显？把这当成给团队里的初级开发者写一份出色的 docstring。工具很多又很相似时，这一点尤其重要。
+- 测试模型怎么使用你的工具：在我们的 [workbench](https://console.anthropic.com/workbench) 里跑大量示例输入，看模型会犯什么错，然后迭代。
+- 给工具做[防呆](https://en.wikipedia.org/wiki/Poka-yoke)（poka-yoke）。调整参数，让人更难犯错。
+
+在做 SWE-bench 的 Agent 时，我们花在优化工具上的时间，其实比花在整体提示词上的多。比如我们发现，Agent 离开根目录之后，模型在使用相对路径的工具时会出错。为了解决这个问题，我们把工具改成一律要求绝对路径，结果模型用得毫无差错。
+
+## 致谢
+
+本文由 Erik Schluntz 和 Barry Zhang 执笔。它来自我们在 Anthropic 构建 Agent 的经验，以及客户分享的宝贵见解，对此我们深表感谢。

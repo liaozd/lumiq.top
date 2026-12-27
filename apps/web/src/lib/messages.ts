@@ -47,6 +47,7 @@ export const messages = {
         licensed: '已获授权',
         'public-domain': '公有领域',
         'summary-only': '仅摘要与引用',
+        unlicensed: '署名转载，未获授权',
       },
       sourceKind: {
         article: '文章',
@@ -145,6 +146,7 @@ export const messages = {
         licensed: 'Licensed',
         'public-domain': 'Public domain',
         'summary-only': 'Summary and quotations only',
+        unlicensed: 'Reposted with attribution, not licensed',
       },
       sourceKind: {
         article: 'Article',
