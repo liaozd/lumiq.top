@@ -5,8 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Lang = Literal["zh", "en"]
-ItemType = Literal["works", "posts", "library"]
-RecordType = Literal["work", "post", "library"]
+ItemType = Literal["works", "library"]
+RecordType = Literal["work", "library"]
 
 SITE_ORIGIN = "https://www.lumiq.top"
 

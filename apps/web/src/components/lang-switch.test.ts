@@ -10,7 +10,7 @@ describe('otherLangHref', () => {
   })
 
   it('对方没有这一页时退回对方首页', () => {
-    expect(otherLangHref('/posts/only-zh/', 'en', enPaths)).toBe('/en/')
+    expect(otherLangHref('/library/only-zh/', 'en', enPaths)).toBe('/en/')
     expect(otherLangHref('/about/', 'en', enPaths)).toBe('/en/')
   })
 

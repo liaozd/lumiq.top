@@ -9,7 +9,7 @@ const doc = (
   summary = '',
 ): SearchInput => ({
   id,
-  type: 'post',
+  type: 'library',
   lang,
   title,
   summary,

@@ -48,7 +48,6 @@ class Settings(BaseSettings):
     agent_requests_per_ip_per_day: int = 20
     agent_daily_token_budget: int = 1_000_000
     agent_max_output_tokens: int = 1000
-    inquiries_per_ip_per_hour: int = 5
     content_requests_per_ip_per_minute: int = 120
     mcp_requests_per_ip_per_minute: int = 60
 

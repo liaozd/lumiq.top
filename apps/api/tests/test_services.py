@@ -10,15 +10,18 @@ def test_list_works_puts_featured_first_in_order(store):
 def test_get_by_slug_is_language_specific(store):
     assert services.get_work(store, "cangji", "zh").title.startswith("仓记")
     assert services.get_work(store, "cangji", "en").title.startswith("Cangji")
-    assert services.get_post(store, "cangji", "zh") is None
+    assert services.get_library(store, "effective-agents", "zh").title.startswith("构建有效的")
 
 
-def test_posts_sorted_by_date_desc(store):
-    assert [r.slug for r in services.list_posts(store, "zh")] == ["constraints", "whisper"]
+def test_list_library_sorted_by_date_desc(store):
+    assert [r.slug for r in services.list_library(store, "zh")] == [
+        "whisper-notes",
+        "effective-agents",
+    ]
 
 
 def test_search_chinese_hits_containing_bigram(store):
-    assert [h.slug for h in services.search_content(store, "拒答", "zh")] == ["constraints"]
+    assert [h.slug for h in services.search_content(store, "拒答", "zh")] == ["effective-agents"]
 
 
 def test_search_only_returns_requested_language(store):
@@ -27,7 +30,9 @@ def test_search_only_returns_requested_language(store):
 
 
 def test_search_type_filter(store):
-    assert all(h.type == "post" for h in services.search_content(store, "提速", "zh", ("posts",)))
+    assert all(
+        h.type == "library" for h in services.search_content(store, "提速", "zh", ("library",))
+    )
 
 
 def test_search_empty_and_no_match(store):
@@ -53,11 +58,11 @@ def test_recommend_without_match_is_empty(store):
 
 
 def test_plain_body_strips_markdown(store):
-    post = store.find("posts", "constraints", "zh")
-    assert isinstance(post, ContentRecord)
+    item = store.find("library", "effective-agents", "zh")
+    assert isinstance(item, ContentRecord)
     body = services.plain_body(
         ContentRecord.model_validate(
-            post.model_dump() | {"body": "## 标题\n\n[链接](/x/) `code`\n\n```py\nprint(1)\n```"}
+            item.model_dump() | {"body": "## 标题\n\n[链接](/x/) `code`\n\n```py\nprint(1)\n```"}
         )
     )
     assert "##" not in body and "](" not in body and "print" not in body

@@ -67,7 +67,7 @@ export function SearchPage({ lang }: { lang: Lang }) {
 
       <noscript>
         <p className="mt-6">
-          <Link href={lang === 'zh' ? '/posts/' : '/en/posts/'}>{t.hint}</Link>
+          <Link href={lang === 'zh' ? '/works/' : '/en/works/'}>{t.hint}</Link>
         </p>
       </noscript>
     </div>

@@ -12,7 +12,6 @@ from ..db import database_url, get_engine, session_scope
 from ..models import DailyCounter, UsageEvent
 
 KIND_AGENT = "agent"
-KIND_INQUIRY = "inquiry"
 KIND_MCP = "mcp"
 
 

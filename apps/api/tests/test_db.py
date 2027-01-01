@@ -7,13 +7,10 @@
 import asyncio
 from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import inspect
 
 from lumiq_api.budget import limiter
 from lumiq_api.db import session_scope
-from lumiq_api.inquiries import service as inquiries
-from lumiq_api.inquiries.service import InquiryError
 from lumiq_api.models import UsageEvent
 
 
@@ -42,7 +39,8 @@ async def test_migration_creates_all_tables(db_url, monkeypatch, tmp_path):
         async with engine.connect() as conn:
             names = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
         await engine.dispose()
-        assert names >= {"usage_events", "daily_counters", "inquiries", "alembic_version"}
+        assert names >= {"usage_events", "daily_counters", "alembic_version"}
+        assert "inquiries" not in names
     finally:
         await asyncio.to_thread(command.downgrade, config, "base")
         get_settings.cache_clear()
@@ -94,33 +92,6 @@ async def test_cleanup_removes_old_rows(db):
     await limiter.check_and_consume("t", "a", 5, old)
     assert await limiter.cleanup(date.today() - timedelta(days=30)) >= 1
     assert await limiter.current("t", "a", old) == 0
-
-
-async def test_inquiry_submit_and_lifecycle(db):
-    await inquiries.submit("张三", "a@example.com", "想做一套知识库问答", "h1", 2)
-    await inquiries.submit("李四", "b@example.com", "第二条", "h1", 2)
-    with pytest.raises(InquiryError) as error:
-        await inquiries.submit("王五", "c@example.com", "第三条超限", "h1", 2)
-    assert error.value.status == 429
-    rows = await inquiries.list_inquiries("new", 10)
-    assert [r.name for r in rows] == ["李四", "张三"]
-    assert await inquiries.set_status(rows[0].id, "read")
-    assert [r.name for r in await inquiries.list_inquiries("new", 10)] == ["张三"]
-    assert await inquiries.set_status(rows[0].id, "archived")
-    assert await inquiries.get_inquiry(rows[0].id) is not None
-
-
-async def test_honeypot():
-    assert inquiries.is_honeypot_filled("http://spam")
-    assert not inquiries.is_honeypot_filled("") and not inquiries.is_honeypot_filled(None)
-
-
-async def test_inquiry_without_database_is_not_ready(monkeypatch):
-    monkeypatch.setattr(limiter, "database_url", lambda: None)
-    monkeypatch.setattr(inquiries, "database_url", lambda: None)
-    with pytest.raises(InquiryError) as error:
-        await inquiries.submit("a", "a@example.com", "x", None, 5)
-    assert error.value.status == 503
 
 
 async def test_usage_summary_groups_by_kind(db):

@@ -12,7 +12,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import Route
 
 from . import db
-from .api import agent, content, health, inquiries
+from .api import agent, content, health
 from .content.store import ContentStore
 from .mcp.server import build_mcp
 from .settings import Settings, get_settings
@@ -118,7 +118,6 @@ def create_app() -> FastAPI:
 
     api.include_router(health.router)
     api.include_router(content.router)
-    api.include_router(inquiries.router)
     if s.enable_agent:
         api.include_router(agent.router)
     else:

@@ -11,8 +11,6 @@ import {
   libraryIn,
   loadContent,
   navItems,
-  postsIn,
-  sortPosts,
   topicsOf,
   validateContent,
   worksIn,
@@ -57,22 +55,24 @@ const work = (
 ): Record<string, string> => ({
   [`works/${slug}.${lang}.mdx`]: `---\ntitle: ${slug} ${lang}\nsummary: 摘要\nrole: 独立开发\ndate: ${date}\nstatus: live\n${extra}\n---\n\n${caseBody(lang)}`,
 })
-const post = (
+
+// extra 里给了 rights、publishAs 或 added 时就不再输出对应的默认值，避免 YAML 重复键
+const entry = (
   slug: string,
-  lang: 'zh' | 'en',
-  date = '2026-02-01',
-  body = '正文',
+  extra = '',
+  body = '## 摘要\n\n内容。',
+  lang: 'zh' | 'en' = 'zh',
 ): Record<string, string> => ({
-  [`posts/${slug}.${lang}.md`]: `---\ntitle: 文章 ${slug}\nsummary: 摘要\ndate: ${date}\n---\n\n${body}`,
+  [`library/${slug}.${lang}.mdx`]: `---\ntitle: 标题 ${slug}\noriginalTitle: Original ${slug}\nauthor: 作者\nurl: https://example.com/${slug}\nsourceKind: article\noriginalLang: en\n${['rights: summary-only', 'publishAs: summary', 'added: 2026-12-20'].filter((d) => !extra.includes(`${d.slice(0, d.indexOf(':'))}:`)).join('\n')}\n${extra}\nstatus: reading\n---\n\n${body}`,
 })
 
 describe('loadContent', () => {
-  it('读取全部内容并按语言区分', () => {
-    const root = fixture({ ...work('a', 'zh'), ...work('a', 'en'), ...post('p', 'zh') })
+  it('读取作品与知识库并按语言区分', () => {
+    const root = fixture({ ...work('a', 'zh'), ...work('a', 'en'), ...entry('p') })
     const c = loadContent(root)
     expect(c.works.map((w) => w.lang).sort()).toEqual(['en', 'zh'])
-    expect(postsIn(c, 'zh')).toHaveLength(1)
-    expect(postsIn(c, 'en')).toHaveLength(0)
+    expect(libraryIn(c, 'zh')).toHaveLength(1)
+    expect(libraryIn(c, 'en')).toHaveLength(0)
   })
 
   it('下划线开头的文件不发布', () => {
@@ -148,7 +148,7 @@ describe('站内引用', () => {
   it('链接到存在的 slug 时通过，任意语言都算存在', () => {
     validateContent(
       loadContent(
-        fixture({ ...work('a', 'zh'), ...post('p', 'zh', undefined, '见 [案例](/works/a/)') }),
+        fixture({ ...work('a', 'zh'), ...entry('p', undefined, '见 [案例](/works/a/)') }),
       ),
     )
   })
@@ -156,22 +156,23 @@ describe('站内引用', () => {
   it('链接到不存在的 slug 时失败并指出所在文件', () => {
     const root = fixture({
       ...work('a', 'zh'),
-      ...post('p', 'zh', undefined, '见 [案例](/en/works/nope/)'),
+      ...entry('p', undefined, '见 [案例](/en/works/nope/)'),
     })
     const issues = checkInternalLinks(loadContent(root))
     expect(issues).toHaveLength(1)
-    expect(issues[0].file).toBe('posts/p.zh.md')
+    expect(issues[0].file).toBe('library/p.zh.mdx')
     expect(issues[0].message).toContain('nope')
   })
 })
 
 describe('公开索引', () => {
   it('记录数等于已发布文件数，双语作品的 slug 相同、语言不同', () => {
-    const root = fixture({ ...work('a', 'zh'), ...work('a', 'en'), ...post('p', 'zh') })
+    const root = fixture({ ...work('a', 'zh'), ...work('a', 'en'), ...entry('p') })
     const c = loadContent(root)
     validateContent(c)
     const r = buildRecords(c)
-    expect(r.works.length + r.posts.length).toBe(3)
+    expect(Object.keys(r).sort()).toEqual(['library', 'works'])
+    expect(r.works.length + r.library.length).toBe(3)
     expect(r.works.map((w) => [w.slug, w.lang]).sort()).toEqual([
       ['a', 'en'],
       ['a', 'zh'],
@@ -181,9 +182,9 @@ describe('公开索引', () => {
   })
 
   it('没有英文版本的内容不进英文索引', () => {
-    const c = loadContent(fixture(post('p', 'zh')))
+    const c = loadContent(fixture(entry('p')))
     validateContent(c)
-    expect(buildRecords(c).posts.map((p) => p.lang)).toEqual(['zh'])
+    expect(buildRecords(c).library.map((p) => p.lang)).toEqual(['zh'])
   })
 })
 
@@ -210,17 +211,6 @@ describe('选择与排序', () => {
     expect(featuredWorks(five, 'zh').every((w) => w.frontmatter.featured)).toBe(true)
   })
 
-  it('文章按发布日期倒序', () => {
-    const c = loadContent(
-      fixture({
-        ...post('old', 'zh', '2025-01-01'),
-        ...post('new', 'zh', '2027-01-01'),
-        ...post('mid', 'zh', '2026-01-01'),
-      }),
-    )
-    expect(sortPosts(c.posts).map((p) => p.slug)).toEqual(['new', 'mid', 'old'])
-  })
-
   it('作品先按 order 再按日期倒序', () => {
     const c = loadContent(
       fixture({
@@ -234,14 +224,31 @@ describe('选择与排序', () => {
 })
 
 describe('导航与路由', () => {
-  it('导航只列出有已发布内容的栏目', () => {
-    const onlyPosts = loadContent(fixture(post('p', 'zh')))
-    expect(navItems(onlyPosts, 'zh').map((n) => n.key)).toEqual(['posts', 'search'])
+  it('导航按固定顺序，只列出有已发布内容的栏目，Agent 与搜索常驻', () => {
+    const empty = loadContent(fixture({}))
+    expect(navItems(empty, 'zh').map((n) => n.key)).toEqual(['ask', 'search'])
 
     const full = loadContent(
-      fixture({ ...work('a', 'zh'), 'pages/about.zh.mdx': '---\ntitle: 关于\n---\n' }),
+      fixture({
+        ...work('a', 'zh'),
+        ...entry('p'),
+        'pages/about.zh.mdx': '---\ntitle: 关于\n---\n',
+      }),
     )
-    expect(navItems(full, 'zh').map((n) => n.href)).toEqual(['/works/', '/about/', '/search/'])
+    expect(navItems(full, 'zh').map((n) => n.key)).toEqual([
+      'works',
+      'library',
+      'ask',
+      'search',
+      'about',
+    ])
+    expect(navItems(full, 'zh').map((n) => n.href)).toEqual([
+      '/works/',
+      '/library/',
+      '/ask/',
+      '/search/',
+      '/about/',
+    ])
   })
 
   it('某语言下没有内容的动态路由用占位 slug，避免静态导出报错', () => {
@@ -251,14 +258,8 @@ describe('导航与路由', () => {
   })
 })
 
-// ---------- 文库 ----------
-
-// extra 里给了 rights、publishAs 或 added 时就不再输出对应的默认值，避免 YAML 重复键
-const entry = (slug: string, extra = '', body = '## 摘要\n\n内容。'): Record<string, string> => ({
-  [`library/${slug}.zh.mdx`]: `---\ntitle: 标题 ${slug}\noriginalTitle: Original ${slug}\nauthor: 作者\nurl: https://example.com/${slug}\nsourceKind: article\noriginalLang: en\n${['rights: summary-only', 'publishAs: summary', 'added: 2026-12-20'].filter((d) => !extra.includes(`${d.slice(0, d.indexOf(':'))}:`)).join('\n')}\n${extra}\nstatus: reading\n---\n\n${body}`,
-})
-describe('文库内容', () => {
-  it('读取文库条目并按收录日期倒序', () => {
+describe('知识库内容', () => {
+  it('读取条目并按收录日期倒序', () => {
     const c = loadContent(
       fixture({ ...entry('old', 'added: 2026-01-01'), ...entry('new', 'added: 2026-12-26') }),
     )
@@ -280,15 +281,7 @@ describe('文库内容', () => {
     expect(() => loadContent(fixture(files))).toThrowError(/library\/a\.zh\.mdx.*author/)
   })
 
-  it('文库进入导航，但没有条目时不出现', () => {
-    expect(navItems(loadContent(fixture(work('a', 'zh'))), 'zh').map((n) => n.key)).not.toContain(
-      'library',
-    )
-    const withLib = loadContent(fixture(entry('a')))
-    expect(navItems(withLib, 'zh').map((n) => n.key)).toEqual(['library', 'search'])
-  })
-
-  it('文库记录进入公开索引，带作者、原文链接和主题', () => {
+  it('记录进入公开索引，带作者、原文链接和主题', () => {
     const c = loadContent(fixture(entry('a', 'topics: [Agent]')))
     validateContent(c)
     const [rec] = buildRecords(c).library
@@ -300,6 +293,30 @@ describe('文库内容', () => {
       topics: ['Agent'],
       url: 'https://www.lumiq.top/library/a/',
     })
+  })
+
+  it('条目可以链接到存在的文库条目', () => {
+    const c = loadContent(
+      fixture({
+        ...work('a', 'zh'),
+        ...entry('src'),
+        ...entry('dst', undefined, '见 [条目](/library/src/)'),
+      }),
+    )
+    expect(checkInternalLinks(c)).toEqual([])
+  })
+
+  it('链接到不存在的文库 slug 时失败并指出所在文件', () => {
+    const c = loadContent(
+      fixture({
+        ...work('a', 'zh'),
+        ...entry('src'),
+        ...entry('dst', undefined, '见 [条目](/library/nope/)'),
+      }),
+    )
+    const issues = checkInternalLinks(c)
+    expect(issues).toHaveLength(1)
+    expect(issues[0].file).toBe('library/dst.zh.mdx')
   })
 })
 
@@ -343,31 +360,5 @@ describe('全文译文必须有权利说明', () => {
     const c = loadContent(fixture(entry('a', 'rights: summary-only\npublishAs: summary')))
     expect(checkLibraryRights(c.library[0])).toEqual([])
     expect(() => validateContent(c)).not.toThrow()
-  })
-})
-
-describe('文库的站内引用', () => {
-  it('文章可以链接到存在的文库条目', () => {
-    const c = loadContent(
-      fixture({
-        ...work('a', 'zh'),
-        ...entry('src'),
-        ...post('p', 'zh', undefined, '见 [条目](/library/src/)'),
-      }),
-    )
-    expect(checkInternalLinks(c)).toEqual([])
-  })
-
-  it('链接到不存在的文库 slug 时失败并指出所在文件', () => {
-    const c = loadContent(
-      fixture({
-        ...work('a', 'zh'),
-        ...entry('src'),
-        ...post('p', 'zh', undefined, '见 [条目](/library/nope/)'),
-      }),
-    )
-    const issues = checkInternalLinks(c)
-    expect(issues).toHaveLength(1)
-    expect(issues[0].file).toBe('posts/p.zh.md')
   })
 })

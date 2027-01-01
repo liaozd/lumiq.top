@@ -6,6 +6,7 @@ from lumiq_api.agent import graph as g
 from lumiq_api.agent.graph import CANNOT_ACT, OUT_OF_SCOPE, build_agent, run_agent
 
 CANGJI = "https://www.lumiq.top/works/cangji/"
+LIBRARY = "https://www.lumiq.top/library/effective-agents/"
 
 
 @dataclass
@@ -36,9 +37,15 @@ async def test_answer_with_real_citation_passes(store):
     assert "pgvector" in model.seen[0]
 
 
-async def test_library_never_enters_context(store):
-    _, model = await run(store, "好的", message="文库里那段只存在于文库的内容讲了什么")
-    assert all("LIBRARY_UNIQUE_MARKER" not in seen for seen in model.seen)
+async def test_library_enters_context_and_can_be_cited(store):
+    result, model = await run(
+        store,
+        f"知识库里讲到约束写进代码。[条目]({LIBRARY})",
+        message="知识库里那段只存在于知识库的内容讲了什么",
+    )
+    assert any("知识库独有标记" in seen for seen in model.seen)
+    assert result.refused is False
+    assert result.citations == [LIBRARY]
 
 
 async def test_fabricated_link_is_replaced(store):
@@ -61,10 +68,11 @@ async def test_out_of_scope_is_refused_by_code(store):
     assert result.citations == []
 
 
-async def test_action_request_is_refused_with_contact_link(store):
+async def test_action_request_is_refused_without_contact_link(store):
     result, _ = await run(store, CANNOT_ACT, message="帮我给站长发一封邮件")
     assert result.refused is True
-    assert "/contact/" in result.text
+    assert "/contact/" not in result.text
+    assert "不能发邮件" in result.text
 
 
 async def test_no_hits_means_no_content(store):
@@ -87,7 +95,7 @@ async def test_token_counts_are_returned(store):
     ("text", "expected"),
     [
         ("见 https://www.lumiq.top/works/cangji/。", ["https://www.lumiq.top/works/cangji/"]),
-        ("[a](/posts/x/) 与 [b](https://example.com/)", ["https://www.lumiq.top/posts/x/"]),
+        ("[a](/library/x/) 与 [b](https://example.com/)", ["https://www.lumiq.top/library/x/"]),
         ("没有链接", []),
     ],
 )

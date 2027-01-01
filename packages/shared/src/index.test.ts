@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  contentRecord,
-  libraryFrontmatter,
-  pageFrontmatter,
-  postFrontmatter,
-  workFrontmatter,
-} from './index'
+import { contentRecord, libraryFrontmatter, pageFrontmatter, workFrontmatter } from './index'
 
 const work = {
   title: '仓记',
@@ -43,23 +37,13 @@ describe('workFrontmatter', () => {
   })
 })
 
-describe('postFrontmatter 与 pageFrontmatter', () => {
-  it('文章的 source 默认为空，且每条必须有合法地址', () => {
-    expect(postFrontmatter.parse({ title: 'a', summary: 'b', date: '2026-01-01' }).source).toEqual(
-      [],
-    )
-    expect(
-      postFrontmatter.safeParse({
-        title: 'a',
-        summary: 'b',
-        date: '2026-01-01',
-        source: [{ title: 'x', url: 'bad' }],
-      }).success,
-    ).toBe(false)
+describe('pageFrontmatter', () => {
+  it('接受标题并默认空摘要', () => {
+    expect(pageFrontmatter.parse({ title: '关于' })).toEqual({ title: '关于', summary: '' })
   })
 
-  it('联系页的邮箱必须是合法邮箱', () => {
-    expect(pageFrontmatter.safeParse({ title: '联系', email: 'nope' }).success).toBe(false)
+  it('拒绝缺少标题', () => {
+    expect(pageFrontmatter.safeParse({ summary: 's' }).success).toBe(false)
   })
 })
 
@@ -67,13 +51,13 @@ describe('contentRecord', () => {
   it('索引记录必须带 slug、类型、语言、标题、摘要、日期、正文和地址', () => {
     const base = {
       slug: 'a',
-      type: 'post',
+      type: 'work',
       lang: 'zh',
       title: 't',
       summary: 's',
       date: '2026-01-01',
       body: '',
-      url: 'https://www.lumiq.top/posts/a/',
+      url: 'https://www.lumiq.top/works/a/',
     }
     expect(contentRecord.safeParse(base).success).toBe(true)
     for (const key of ['slug', 'type', 'lang', 'title', 'summary', 'date', 'body', 'url']) {

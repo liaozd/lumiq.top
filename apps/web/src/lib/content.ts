@@ -8,9 +8,7 @@ import {
   type LibraryFrontmatter,
   libraryFrontmatter,
   type PageFrontmatter,
-  type PostFrontmatter,
   pageFrontmatter,
-  postFrontmatter,
   SITE_ORIGIN,
   type WorkFrontmatter,
   workFrontmatter,
@@ -59,13 +57,12 @@ export interface Loaded<T> {
 export interface Content {
   root: string
   works: Loaded<WorkFrontmatter>[]
-  posts: Loaded<PostFrontmatter>[]
   library: Loaded<LibraryFrontmatter>[]
   pages: Record<string, Loaded<PageFrontmatter>>
 }
 
 /** 可按 slug 生成详情页的内容类型。 */
-export type ItemType = 'works' | 'posts' | 'library'
+export type ItemType = 'works' | 'library'
 
 /** 解析 `<slug>.<lang>.md(x)`。不合规的文件名返回 null。 */
 export function parseContentFile(name: string): { slug: string; lang: Lang } | null {
@@ -143,10 +140,9 @@ function loadDir<T>(
 export function loadContent(root: string): Content {
   const seen = new Map<string, string>()
   const works = loadDir<WorkFrontmatter>(root, 'works', seen, workFrontmatter)
-  const posts = loadDir<PostFrontmatter>(root, 'posts', seen, postFrontmatter)
   const library = loadDir<LibraryFrontmatter>(root, 'library', seen, libraryFrontmatter)
   const pages = loadDir<PageFrontmatter>(root, 'pages', seen, pageFrontmatter)
-  const issues = [...works.issues, ...posts.issues, ...library.issues, ...pages.issues]
+  const issues = [...works.issues, ...library.issues, ...pages.issues]
   if (issues.length) throw new ContentError(issues)
 
   const pageMap: Record<string, Loaded<PageFrontmatter>> = {}
@@ -154,7 +150,6 @@ export function loadContent(root: string): Content {
   return {
     root,
     works: works.items,
-    posts: posts.items,
     library: library.items,
     pages: pageMap,
   }
@@ -170,12 +165,7 @@ export function sortWorks(items: Loaded<WorkFrontmatter>[]): Loaded<WorkFrontmat
   return [...items].sort((a, b) => a.frontmatter.order - b.frontmatter.order || byDateDesc(a, b))
 }
 
-export function sortPosts(items: Loaded<PostFrontmatter>[]): Loaded<PostFrontmatter>[] {
-  return [...items].sort(byDateDesc)
-}
-
 export const worksIn = (c: Content, lang: Lang) => sortWorks(c.works.filter((w) => w.lang === lang))
-export const postsIn = (c: Content, lang: Lang) => sortPosts(c.posts.filter((p) => p.lang === lang))
 export const featuredWorks = (c: Content, lang: Lang, limit = 3) =>
   worksIn(c, lang)
     .filter((w) => w.frontmatter.featured)
@@ -201,15 +191,11 @@ export function topicsOf(c: Content, lang: Lang): string[] {
 /** 某语言下某一类型的全部条目。 */
 export function itemsOf(c: Content, lang: Lang, type: ItemType) {
   if (type === 'works') return worksIn(c, lang)
-  if (type === 'posts') return postsIn(c, lang)
   return libraryIn(c, lang)
 }
 
 export function findWork(c: Content, slug: string, lang: Lang) {
   return c.works.find((w) => w.slug === slug && w.lang === lang)
-}
-export function findPost(c: Content, slug: string, lang: Lang) {
-  return c.posts.find((p) => p.slug === slug && p.lang === lang)
 }
 export function findLibrary(c: Content, slug: string, lang: Lang) {
   return c.library.find((l) => l.slug === slug && l.lang === lang)
@@ -218,20 +204,19 @@ export function findPage(c: Content, slug: string, lang: Lang) {
   return c.pages[`${slug}.${lang}`]
 }
 
-/** 主导航：只列出有已发布内容的栏目。 */
+/** 主导航：按固定顺序，只列出有已发布内容的栏目；Agent 与搜索常驻。 */
 export interface NavItem {
   href: string
-  key: 'works' | 'posts' | 'library' | 'search' | 'about' | 'contact'
+  key: 'works' | 'library' | 'ask' | 'search' | 'about'
 }
 export function navItems(c: Content, lang: Lang): NavItem[] {
   const prefix = lang === DEFAULT_LANG ? '' : `/${lang}`
   const items: NavItem[] = []
   if (worksIn(c, lang).length) items.push({ href: `${prefix}/works/`, key: 'works' })
-  if (postsIn(c, lang).length) items.push({ href: `${prefix}/posts/`, key: 'posts' })
   if (libraryIn(c, lang).length) items.push({ href: `${prefix}/library/`, key: 'library' })
-  if (findPage(c, 'about', lang)) items.push({ href: `${prefix}/about/`, key: 'about' })
-  if (findPage(c, 'contact', lang)) items.push({ href: `${prefix}/contact/`, key: 'contact' })
+  items.push({ href: `${prefix}/ask/`, key: 'ask' })
   items.push({ href: `${prefix}/search/`, key: 'search' })
+  if (findPage(c, 'about', lang)) items.push({ href: `${prefix}/about/`, key: 'about' })
   return items
 }
 
@@ -258,19 +243,6 @@ export function workRecord(item: Loaded<WorkFrontmatter>): ContentRecord {
   })
 }
 
-export function postRecord(item: Loaded<PostFrontmatter>): ContentRecord {
-  return contentRecord.parse({
-    ...recordBase(item, 'posts', {
-      title: item.frontmatter.title,
-      summary: item.frontmatter.summary,
-      date: item.frontmatter.date,
-      updated: item.frontmatter.updated,
-    }),
-    type: 'post',
-    source: item.frontmatter.source,
-  })
-}
-
 /** 文库记录：date 取收录日期，另带作者、原文链接和主题。 */
 export function libraryRecord(item: Loaded<LibraryFrontmatter>): ContentRecord {
   const f = item.frontmatter
@@ -283,7 +255,7 @@ export function libraryRecord(item: Loaded<LibraryFrontmatter>): ContentRecord {
   })
 }
 
-const DIR_TYPE = { works: 'work', posts: 'post', library: 'library' } as const
+const DIR_TYPE = { works: 'work', library: 'library' } as const
 
 function recordBase(
   item: { slug: string; lang: Lang; body: string },
@@ -307,7 +279,6 @@ function recordBase(
 export function buildRecords(c: Content): Record<ItemType, ContentRecord[]> {
   return {
     works: c.works.map(workRecord),
-    posts: c.posts.map(postRecord),
     library: c.library.map(libraryRecord),
   }
 }
@@ -349,17 +320,16 @@ export function checkCaseHeadings(item: Loaded<WorkFrontmatter>): Issue[] {
   ]
 }
 
-const INTERNAL_LINK = /\/(?:en\/)?(works|posts|library)\/([^/\s)#'"]+)/g
+const INTERNAL_LINK = /\/(?:en\/)?(works|library)\/([^/\s)#'"]+)/g
 
 /** 站内链接必须指向存在的 slug（任意语言）。 */
 export function checkInternalLinks(c: Content): Issue[] {
   const issues: Issue[] = []
   const known = {
     works: new Set(c.works.map((w) => w.slug)),
-    posts: new Set(c.posts.map((p) => p.slug)),
     library: new Set(c.library.map((l) => l.slug)),
   }
-  for (const item of [...c.works, ...c.posts, ...c.library, ...Object.values(c.pages)]) {
+  for (const item of [...c.works, ...c.library, ...Object.values(c.pages)]) {
     for (const m of item.body.matchAll(INTERNAL_LINK)) {
       const [, dir, slug] = m
       if (!known[dir as keyof typeof known].has(slug)) {

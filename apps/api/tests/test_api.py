@@ -40,7 +40,8 @@ async def test_detail_404_for_unknown_or_missing_language(client, store):
     c = loaded(client, store)
     missing = await c.get("/api/v1/works/nope")
     assert missing.status_code == 404 and "nope" in missing.json()["detail"]
-    assert (await c.get("/api/v1/posts/cangji")).status_code == 404
+    assert (await c.get("/api/v1/posts")).status_code == 404
+    assert (await c.get("/api/v1/library/nope")).status_code == 404
 
 
 async def test_write_methods_are_405(client, store):
@@ -51,18 +52,18 @@ async def test_write_methods_are_405(client, store):
 
 async def test_etag_and_304(client, store):
     c = loaded(client, store)
-    first = await c.get("/api/v1/posts")
+    first = await c.get("/api/v1/works")
     etag = first.headers["etag"]
-    again = await c.get("/api/v1/posts", headers={"If-None-Match": etag})
+    again = await c.get("/api/v1/works", headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b""
-    other = await c.get("/api/v1/posts", headers={"If-None-Match": '"stale"'})
+    other = await c.get("/api/v1/works", headers={"If-None-Match": '"stale"'})
     assert other.status_code == 200
 
 
 async def test_search_and_recommend(client, store):
     c = loaded(client, store)
     hits = (await c.get("/api/v1/search", params={"q": "拒答"})).json()
-    assert [h["slug"] for h in hits] == ["constraints"]
+    assert [h["slug"] for h in hits] == ["effective-agents"]
     rec = (await c.get("/api/v1/recommend", params={"brief": "AI 持仓顾问 新闻检索"})).json()
     assert 1 <= len(rec) <= 3 and all(
         r["url"].startswith("https://www.lumiq.top/works/") for r in rec
@@ -81,26 +82,14 @@ async def test_agent_route_absent_when_disabled(client):
     assert (await c.get("/mcp")).status_code == 404
 
 
-async def test_inquiries_without_database(client):
+async def test_inquiries_route_removed(client):
     c, _ = client
-    payload = {"name": "a", "email": "a@example.com", "body": "hello"}
-    not_ready = await c.post("/api/v1/inquiries", json=payload)
-    assert not_ready.status_code == 503
-    # 诱饵命中时不碰数据库，表现和成功一样
-    trapped = await c.post("/api/v1/inquiries", json=payload | {"website": "http://spam"})
-    assert trapped.status_code == 202
-    assert (
-        await c.post("/api/v1/inquiries", json=payload | {"email": "not-an-email"})
-    ).status_code == 422
-
-
-async def test_inquiries_cannot_be_read(client):
-    c, _ = client
-    assert (await c.get("/api/v1/inquiries")).status_code == 405
+    assert (await c.post("/api/v1/inquiries", json={"body": "hello"})).status_code == 404
+    assert (await c.get("/api/v1/inquiries")).status_code == 404
 
 
 async def test_mcp_over_http(client, monkeypatch, store):
-    """打开 MCP 后：两种地址都可用，列出五个只读工具，Host 不在白名单会被拒。"""
+    """打开 MCP 后：两种地址都可用，列出三个只读工具，Host 不在白名单会被拒。"""
     c, app = client
     for name, value in {
         "ENABLE_MCP": "true",
@@ -129,8 +118,6 @@ async def test_mcp_over_http(client, monkeypatch, store):
                 assert {t["name"] for t in response.json()["result"]["tools"]} == {
                     "search_content",
                     "get_work",
-                    "list_posts",
-                    "get_post",
                     "recommend_works",
                 }
             assert (

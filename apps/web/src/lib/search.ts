@@ -3,7 +3,7 @@
  * 这个模块不碰文件系统，构建脚本和客户端组件共用同一套切分规则。
  */
 
-export type SearchType = 'work' | 'post' | 'library'
+export type SearchType = 'work' | 'library'
 export type SearchLang = 'zh' | 'en'
 
 export interface SearchDoc {

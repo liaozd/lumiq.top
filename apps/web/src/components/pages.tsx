@@ -1,18 +1,9 @@
 import type { Lang } from '@lumiq/shared'
-import Link from 'next/link'
 import { MDXRemote } from 'next-mdx-remote/rsc'
-import {
-  featuredWorks,
-  findLibrary,
-  findPage,
-  liveWorksWithSite,
-  postsIn,
-  worksIn,
-} from '@/lib/content'
+import { featuredWorks, findLibrary, findPage, liveWorksWithSite, worksIn } from '@/lib/content'
 import { formatDate, messagesFor } from '@/lib/messages'
 import { getContent } from '@/lib/site'
 import { hrefFor } from '@/lib/urls'
-import { ContactForm } from './contact-form'
 import { mdxComponents } from './mdx'
 import { Card, CardList, DateLine, PageTitle } from './ui'
 
@@ -24,25 +15,17 @@ interface SlugProps extends PageProps {
   slug: string
 }
 
-/** 首页：能力主张、证据、联系入口、精选案例、最新文章、独立产品。 */
+/** 首页：能力主张、精选案例、独立产品。 */
 export function HomePage({ lang }: PageProps) {
   const c = getContent()
   const t = messagesFor(lang)
   const hero = findPage(c, 'home', lang)
-  const contact = findPage(c, 'contact', lang)
 
   return (
     <div className="flex flex-col gap-12">
       <section>
         <h1 className="text-4xl font-semibold leading-tight">{hero?.frontmatter.title}</h1>
         <p className="mt-4 text-lg text-ink-muted">{hero?.frontmatter.summary}</p>
-        {contact && (
-          <p className="mt-6">
-            <Link href={hrefFor(lang, 'contact')} className="button button-invert">
-              {t.home.cta}
-            </Link>
-          </p>
-        )}
       </section>
 
       <section aria-label={t.home.featured}>
@@ -51,23 +34,6 @@ export function HomePage({ lang }: PageProps) {
           {featuredWorks(c, lang).map((w) => (
             <WorkCard key={w.slug} c={c} lang={lang} slug={w.slug} />
           ))}
-        </CardList>
-      </section>
-
-      <section aria-label={t.home.latestPosts}>
-        <h2 className="mb-4 text-xl font-semibold">{t.home.latestPosts}</h2>
-        <CardList>
-          {postsIn(c, lang)
-            .slice(0, 3)
-            .map((p) => (
-              <Card
-                key={p.slug}
-                href={hrefFor(lang, 'posts', p.slug)}
-                title={p.frontmatter.title}
-                summary={p.frontmatter.summary}
-                meta={<DateLine iso={p.frontmatter.date} lang={lang} />}
-              />
-            ))}
         </CardList>
       </section>
 
@@ -191,78 +157,16 @@ export function WorkPage({ lang, slug }: SlugProps) {
   )
 }
 
-export function PostsPage({ lang }: PageProps) {
-  const c = getContent()
-  const t = messagesFor(lang)
-  return (
-    <>
-      <PageTitle title={t.post.all} />
-      <CardList>
-        {postsIn(c, lang).map((p) => (
-          <Card
-            key={p.slug}
-            href={hrefFor(lang, 'posts', p.slug)}
-            title={p.frontmatter.title}
-            summary={p.frontmatter.summary}
-            meta={<DateLine iso={p.frontmatter.date} lang={lang} />}
-          />
-        ))}
-      </CardList>
-    </>
-  )
-}
-
-export function PostPage({ lang, slug }: SlugProps) {
-  const c = getContent()
-  const p = postsIn(c, lang).find((x) => x.slug === slug)
-  if (!p) return null
-  const t = messagesFor(lang)
-  return (
-    <>
-      <PageTitle title={p.frontmatter.title} summary={p.frontmatter.summary} />
-      <p className="mb-8 text-sm text-ink-muted">
-        <DateLine iso={p.frontmatter.date} lang={lang} />
-      </p>
-      <div className="prose">
-        <MDXRemote source={p.body} components={mdxComponents(lang)} />
-      </div>
-      {p.frontmatter.source.length > 0 && (
-        <section className="mt-10 border-t border-line pt-6 text-sm" aria-label={t.post.sources}>
-          <h2 className="mb-2 font-semibold">{t.post.sources}</h2>
-          <ul className="grid gap-1">
-            {p.frontmatter.source.map((s) => (
-              <li key={s.url}>
-                <a href={s.url} target="_blank" rel="noopener noreferrer">
-                  {s.title}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
-  )
-}
-
-/** 关于、联系这类单页。联系页的邮箱是页面上唯一的联系渠道。 */
+/** 关于这类单页。 */
 export function SimplePage({ lang, slug }: SlugProps) {
   const page = findPage(getContent(), slug, lang)
   if (!page) return null
   return (
     <>
       <PageTitle title={page.frontmatter.title} />
-      {page.frontmatter.email && (
-        <p className="mb-8">
-          <a href={`mailto:${page.frontmatter.email}`} className="button button-invert">
-            {page.frontmatter.email}
-          </a>
-        </p>
-      )}
       <div className="prose">
         <MDXRemote source={page.body} components={mdxComponents(lang)} />
       </div>
-      {/* 联系页在正文之后接留言表单；表单提交到同源的内容服务 */}
-      {slug === 'contact' && <ContactForm lang={lang} />}
     </>
   )
 }

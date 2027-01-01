@@ -1,6 +1,6 @@
 """
 已发布内容的读取与缓存。
-服务不读仓库，只读站点对外发布的 /content/{works,posts,library}.json：
+服务不读仓库，只读站点对外发布的 /content/{works,library}.json：
 同目录下有静态产物时读本地文件（单体镜像里它和镜像一起发布），否则走 HTTP。
 刷新失败时保留旧数据。
 """
@@ -16,7 +16,6 @@ from .schema import ContentRecord, ItemType
 
 FILES: dict[ItemType, str] = {
     "works": "works.json",
-    "posts": "posts.json",
     "library": "library.json",
 }
 
@@ -30,7 +29,6 @@ class ContentStore:
         self._lock = asyncio.Lock()
         self._records: dict[ItemType, list[ContentRecord]] = {
             "works": [],
-            "posts": [],
             "library": [],
         }
         self._version: str | None = None

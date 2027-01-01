@@ -79,35 +79,6 @@ async def work(
     return await _detail(request, _store, "works", slug, lang, if_none_match)
 
 
-@router.get("/posts")
-async def posts(
-    request: Request,
-    lang: Lang = "zh",
-    if_none_match: str | None = Header(default=None),
-    _store=Depends(get_store),
-) -> Response:
-    if not _store.loaded:
-        return _not_ready()
-    if limited := await _rate_limit(request):
-        return limited
-    if cached := _maybe_304(request, if_none_match):
-        return cached
-    return JSONResponse(
-        [_out(r, False) for r in services.list_posts(_store, lang)], headers=_headers(request)
-    )
-
-
-@router.get("/posts/{slug}")
-async def post(
-    slug: str,
-    request: Request,
-    lang: Lang = "zh",
-    if_none_match: str | None = Header(default=None),
-    _store=Depends(get_store),
-) -> Response:
-    return await _detail(request, _store, "posts", slug, lang, if_none_match)
-
-
 @router.get("/library")
 async def library(
     request: Request,

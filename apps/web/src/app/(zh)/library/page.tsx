@@ -23,7 +23,7 @@ export default function Page() {
     added: l.frontmatter.added,
     reading: t.reading[l.frontmatter.status],
   }))
-  // 没有任何条目时不生成列表页，导航里也不会出现文库
+  // 没有任何条目时不生成列表页，导航里也不会出现知识库
   if (items.length === 0) notFound()
   return (
     <>

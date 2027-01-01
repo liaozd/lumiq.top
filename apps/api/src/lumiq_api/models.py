@@ -39,22 +39,3 @@ class DailyCounter(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-
-
-class Inquiry(Base):
-    """联系表单的留言。不出现在任何公开页面上。"""
-
-    __tablename__ = "inquiries"
-
-    id: Mapped[int] = mapped_column(AutoPk, primary_key=True, autoincrement=True)
-    name: Mapped[str] = mapped_column(String(200), nullable=False)
-    email: Mapped[str] = mapped_column(String(320), nullable=False)
-    body: Mapped[str] = mapped_column(String, nullable=False)
-    client_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default="new")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=Now
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=Now, onupdate=Now
-    )

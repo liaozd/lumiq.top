@@ -9,7 +9,6 @@ import {
   type Loaded,
   libraryIn,
   loadContent,
-  postsIn,
   worksIn,
 } from './content'
 
@@ -39,13 +38,11 @@ export function hasItem(c: Content, lang: Lang, type: ItemType, slug: string): b
 export function knownPaths(c: Content, lang: Lang): string[] {
   const paths = [hrefFor(lang)]
   for (const w of worksIn(c, lang)) paths.push(hrefFor(lang, 'works', w.slug))
-  for (const p of postsIn(c, lang)) paths.push(hrefFor(lang, 'posts', p.slug))
   for (const l of libraryIn(c, lang)) paths.push(hrefFor(lang, 'library', l.slug))
   if (libraryIn(c, lang).length) paths.push(hrefFor(lang, 'library'))
+  paths.push(hrefFor(lang, 'ask'))
   paths.push(hrefFor(lang, 'search'))
-  for (const name of ['about', 'contact']) {
-    if (c.pages[`${name}.${lang}`]) paths.push(hrefFor(lang, name))
-  }
+  if (c.pages[`about.${lang}`]) paths.push(hrefFor(lang, 'about'))
   return paths
 }
 

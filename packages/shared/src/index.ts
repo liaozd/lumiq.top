@@ -46,20 +46,10 @@ export const workFrontmatter = z.object({
 })
 export type WorkFrontmatter = z.infer<typeof workFrontmatter>
 
-export const postFrontmatter = z.object({
-  title: z.string().min(1),
-  summary: z.string().min(1),
-  date: isoDate,
-  updated: isoDate.optional(),
-  source: z.array(z.object({ title: z.string(), url: z.url() })).default([]),
-})
-export type PostFrontmatter = z.infer<typeof postFrontmatter>
-
-/** 关于、联系这类单页。联系页的 `email` 是页面唯一的必填联系渠道。 */
+/** 关于、首页这类单页。 */
 export const pageFrontmatter = z.object({
   title: z.string().min(1),
   summary: z.string().default(''),
-  email: z.email().optional(),
 })
 export type PageFrontmatter = z.infer<typeof pageFrontmatter>
 
@@ -101,7 +91,7 @@ export const libraryFrontmatter = z.object({
 })
 export type LibraryFrontmatter = z.infer<typeof libraryFrontmatter>
 
-export const CONTENT_TYPES = ['work', 'post', 'library'] as const
+export const CONTENT_TYPES = ['work', 'library'] as const
 export type ContentType = (typeof CONTENT_TYPES)[number]
 
 /** 公开索引中的一条记录，见 content-pipeline spec。 */
@@ -115,7 +105,7 @@ export const contentRecord = z.object({
   updated: z.string().optional(),
   body: z.string(),
   url: z.string(),
-  // 作品专有的字段，文章为 undefined
+  // 作品专有的字段
   role: z.string().optional(),
   stack: z.array(z.string()).optional(),
   results: z.array(z.string()).optional(),
@@ -130,7 +120,6 @@ export const contentRecord = z.object({
   download: z.string().optional(),
   featured: z.boolean().optional(),
   order: z.number().int().optional(),
-  source: z.array(z.object({ title: z.string(), url: z.string() })).optional(),
   // 文库专有的字段，其他类型为 undefined
   author: z.string().optional(),
   sourceUrl: z.url().optional(),

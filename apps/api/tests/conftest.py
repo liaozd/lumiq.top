@@ -11,11 +11,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from lumiq_api.budget import limiter
 from lumiq_api.content.schema import ContentRecord
 from lumiq_api.content.store import ContentStore
-from lumiq_api.inquiries import service as inquiries
 from lumiq_api.models import Base
 
 FIXTURES = Path(__file__).parent / "fixtures"
-DIR = {"work": "works", "post": "posts", "library": "library"}
+DIR = {"work": "works", "library": "library"}
 
 
 def record(
@@ -27,7 +26,7 @@ def record(
         lang=lang,  # type: ignore[arg-type]
         title=title,
         summary=extra.pop("summary", ""),
-        date="2026-01-01",
+        date=extra.pop("date", "2026-01-01"),
         body=body,
         url=f"https://www.lumiq.top/{DIR[type_]}/{slug}/",
         **extra,
@@ -63,27 +62,23 @@ def store() -> ContentStore:
                     summary="桌面端 AI 内容流水线",
                 ),
             ],
-            "posts": [
-                record(
-                    "constraints",
-                    "post",
-                    "约束写进代码，别写在提示词里",
-                    "引用校验不过就拒答。约束由代码执行。",
-                    summary="约束由代码执行",
-                ),
-                record(
-                    "whisper",
-                    "post",
-                    "CPU 上把 Whisper 提速 1.76 倍",
-                    "beam 从 5 降到 1，300 秒素材从 355 秒降到 201 秒。",
-                ),
-            ],
             "library": [
                 record(
-                    "secret-notes",
+                    "effective-agents",
                     "library",
-                    "文库条目：不该进 Agent 上下文",
-                    "LIBRARY_UNIQUE_MARKER 这段文字只存在于文库。",
+                    "构建有效的 Agent",
+                    "约束写进代码而不是提示词，引用校验不过就拒答。"
+                    "知识库独有标记这段文字只存在于知识库。",
+                    summary="Agent 设计原则",
+                    author="Erik Schluntz、Barry Zhang",
+                    topics=["Agent"],
+                ),
+                record(
+                    "whisper-notes",
+                    "library",
+                    "CPU 上把 Whisper 提速的笔记",
+                    "beam 从 5 降到 1，300 秒素材从 355 秒降到 201 秒。",
+                    date="2026-02-01",
                 ),
             ],
         }
@@ -145,7 +140,6 @@ async def db(monkeypatch, db_url):
 
     url = db_url
     monkeypatch.setattr(limiter, "database_url", lambda: url)
-    monkeypatch.setattr(inquiries, "database_url", lambda: url)
     monkeypatch.setattr("lumiq_api.worker.app.database_url", lambda: url)
     monkeypatch.setattr("lumiq_api.db._engine", None)
     monkeypatch.setattr("lumiq_api.db.database_url", lambda: url)

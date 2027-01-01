@@ -1,4 +1,4 @@
-"""MCP 服务端：五个只读工具，全部调 content/services.py，不另写查询逻辑。"""
+"""MCP 服务端：三个只读工具，全部调 content/services.py，不另写查询逻辑。"""
 
 from typing import Any
 
@@ -18,7 +18,9 @@ def build_mcp(store: ContentStore) -> MCPServer:
     def search_content(
         query: str, lang: Lang = "zh", type: str | None = None
     ) -> list[dict[str, Any]]:
-        """搜索站内已发布的作品、文章和文库。query 是关键词；type 可选 works / posts / library。"""
+        """搜索站内已发布的作品和知识库。query 是关键词；type 可选 works / library。"""
+        if type not in (None, "works", "library"):
+            return []
         types: tuple[ItemType, ...] | None = (type,) if type else None  # type: ignore[assignment]
         return [
             h.model_dump()
@@ -29,17 +31,6 @@ def build_mcp(store: ContentStore) -> MCPServer:
     def get_work(slug: str, lang: Lang = "zh") -> dict[str, Any] | None:
         """按 slug 读取一个作品案例，返回完整记录（含正文和规范 URL）。"""
         record = services.get_work(store, slug, lang)
-        return record.model_dump(by_alias=True) if record else None
-
-    @mcp.tool()
-    def list_posts(lang: Lang = "zh") -> list[dict[str, Any]]:
-        """列出全部文章，按发布日期倒序。"""
-        return [r.model_dump(by_alias=True) for r in services.list_posts(store, lang)]
-
-    @mcp.tool()
-    def get_post(slug: str, lang: Lang = "zh") -> dict[str, Any] | None:
-        """按 slug 读取一篇文章，返回完整记录（含正文和规范 URL）。"""
-        record = services.get_post(store, slug, lang)
         return record.model_dump(by_alias=True) if record else None
 
     @mcp.tool()

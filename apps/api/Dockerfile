@@ -12,9 +12,6 @@ COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 RUN pnpm install --frozen-lockfile
 COPY . .
-# 问答页依赖内容服务，确认上线后再打开
-ARG ENABLE_ASK=0
-ENV NEXT_PUBLIC_ENABLE_ASK=${ENABLE_ASK}
 RUN pnpm --filter @lumiq/web build
 
 # ---------- 阶段 2：Python 运行时 ----------

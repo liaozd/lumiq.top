@@ -14,7 +14,7 @@ export interface LibraryListItem {
   reading: string
 }
 
-/** 文库列表：按收录日期倒序，主题作为页内筛选。 */
+/** 知识库列表：按收录日期倒序，主题作为页内筛选。 */
 export function LibraryList({ lang, items }: { lang: Lang; items: LibraryListItem[] }) {
   const t = messagesFor(lang).library
   const [topic, setTopic] = useState('')

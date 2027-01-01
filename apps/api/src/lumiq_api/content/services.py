@@ -35,7 +35,7 @@ def _terms(record: ContentRecord) -> Counter[str]:
     )
 
 
-ALL_TYPES: tuple[ItemType, ...] = ("works", "posts", "library")
+ALL_TYPES: tuple[ItemType, ...] = ("works", "library")
 
 
 def _searchable(
@@ -115,14 +115,6 @@ def list_works(store: ContentStore, lang: str) -> list[ContentRecord]:
 
 def get_work(store: ContentStore, slug: str, lang: str) -> ContentRecord | None:
     return store.find("works", slug, lang)
-
-
-def list_posts(store: ContentStore, lang: str) -> list[ContentRecord]:
-    return sorted(store.records("posts", lang), key=lambda r: r.date, reverse=True)
-
-
-def get_post(store: ContentStore, slug: str, lang: str) -> ContentRecord | None:
-    return store.find("posts", slug, lang)
 
 
 def list_library(store: ContentStore, lang: str) -> list[ContentRecord]:
